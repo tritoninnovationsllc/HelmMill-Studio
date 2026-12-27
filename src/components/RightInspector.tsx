@@ -1,0 +1,699 @@
+import { Copy, RotateCw, Trash2 } from 'lucide-react';
+import {
+  MAKERA_Z1_SPECS,
+  MARINE_LABEL_SUGGESTIONS,
+  SWITCH_PRESETS,
+} from '../data/presets';
+import { fromDisplayUnit, toDisplayUnit } from '../lib/geometry';
+import { ENGRAVING_FONTS } from '../lib/vectorFont';
+import {
+  CamSettings,
+  ComputedJobStats,
+  EngravingFontId,
+  PanelCustomerInfo,
+  PlateConfig,
+  SwitchElement,
+  UnitMode,
+} from '../types/panel';
+import { NumericInput } from './NumericInput';
+
+interface RightInspectorProps {
+  selectedSwitch: SwitchElement | null;
+  plate: PlateConfig;
+  cam: CamSettings;
+  stats: ComputedJobStats;
+  customer?: PanelCustomerInfo;
+  unit: UnitMode;
+  onUpdateSwitch: (id: string, patch: Partial<SwitchElement>) => void;
+  onApplyPreset: (id: string, presetId: string) => void;
+  onDuplicateSwitch: (id: string) => void;
+  onDeleteSwitch: (id: string) => void;
+  onUpdateCam: (patch: Partial<CamSettings>) => void;
+  onApplyLabelToAllOffset: (offset: number, height: number, fontId: EngravingFontId, bold: boolean) => void;
+}
+
+export function RightInspector({
+  selectedSwitch,
+  plate,
+  cam,
+  stats,
+  customer,
+  unit,
+  onUpdateSwitch,
+  onApplyPreset,
+  onDuplicateSwitch,
+  onDeleteSwitch,
+  onUpdateCam,
+  onApplyLabelToAllOffset,
+}: RightInspectorProps) {
+  const unitSuffix = unit === 'in' ? 'in' : 'mm';
+  const step = unit === 'in' ? 0.05 : 0.5;
+  const fineStep = unit === 'in' ? 0.01 : 0.1;
+
+  const numVal = (mm: number) => Number(toDisplayUnit(mm, unit).toFixed(unit === 'in' ? 3 : 2));
+  const minDisp = (mm: number) =>
+    unit === 'in' ? Math.ceil((mm / 25.4) * 1000) / 1000 : Number(mm.toFixed(2));
+  const maxDisp = (mm: number) =>
+    unit === 'in' ? Math.floor((mm / 25.4) * 1000) / 1000 : Number(mm.toFixed(2));
+
+  if (selectedSwitch) {
+    const matchingPresets = SWITCH_PRESETS.filter((p) => p.shape === selectedSwitch.shape);
+    const swResetKey = `${selectedSwitch.id}:${unit}`;
+    const commitNum = (key: keyof SwitchElement, displayVal: number, min = 0, max = 300) => {
+      const mm = Math.max(min, Math.min(max, fromDisplayUnit(displayVal, unit)));
+      onUpdateSwitch(selectedSwitch.id, { [key]: mm } as Partial<SwitchElement>);
+    };
+
+    return (
+      <aside className="w-[292px] shrink-0 bg-white border-l border-slate-200 flex flex-col min-h-0 overflow-y-auto">
+        <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+          <div>
+            <h2 className="text-xs font-semibold text-slate-900">
+              {selectedSwitch.shape === 'rocker' ? 'Rocker Switch' : 'Circular Switch'}
+            </h2>
+            <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+              {selectedSwitch.shape === 'rocker'
+                ? `${numVal(selectedSwitch.width)} × ${numVal(selectedSwitch.height)} ${unitSuffix}`
+                : `Ø ${numVal(selectedSwitch.diameter)} ${unitSuffix}`}
+            </p>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onDuplicateSwitch(selectedSwitch.id)}
+              title="Duplicate switch (Ctrl+D)"
+              className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded transition-colors cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDeleteSwitch(selectedSwitch.id)}
+              title="Delete switch (Delete)"
+              className="p-1.5 text-slate-600 hover:text-rose-600 hover:bg-rose-50 rounded transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Cutout Shape & Preset */}
+        <section className="p-4 border-b border-slate-200 space-y-3">
+          <div className="grid grid-cols-2 gap-1 bg-slate-100 p-0.5 rounded">
+            {(['rocker', 'circle'] as const).map((shape) => (
+              <button
+                key={shape}
+                type="button"
+                onClick={() => {
+                  const first = SWITCH_PRESETS.find((p) => p.shape === shape)!;
+                  onApplyPreset(selectedSwitch.id, first.id);
+                }}
+                className={`py-1 text-xs font-medium rounded transition-colors cursor-pointer ${
+                  selectedSwitch.shape === shape
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {shape === 'rocker' ? 'Rectangular' : 'Circular'}
+              </button>
+            ))}
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">Standard Size Preset</label>
+            <select
+              value={selectedSwitch.presetId}
+              onChange={(e) => onApplyPreset(selectedSwitch.id, e.target.value)}
+              className="w-full h-8 px-2 text-xs text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            >
+              {matchingPresets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[11px] text-slate-600 mb-1">
+                Center X ({unitSuffix})
+              </label>
+              <NumericInput
+                step={step}
+                min={minDisp(0)}
+                max={maxDisp(plate.width)}
+                value={numVal(selectedSwitch.x)}
+                resetKey={swResetKey}
+                ariaLabel={`Center X (${unitSuffix})`}
+                onCommit={(v) => commitNum('x', v, 0, plate.width)}
+                className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-600 mb-1">
+                Center Y ({unitSuffix})
+              </label>
+              <NumericInput
+                step={step}
+                min={minDisp(0)}
+                max={maxDisp(plate.height)}
+                value={numVal(selectedSwitch.y)}
+                resetKey={swResetKey}
+                ariaLabel={`Center Y (${unitSuffix})`}
+                onCommit={(v) => commitNum('y', v, 0, plate.height)}
+                className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+              />
+            </div>
+          </div>
+
+          {selectedSwitch.shape === 'rocker' ? (
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-1.5">
+                <div>
+                  <label className="block text-[11px] text-slate-600 mb-1">W</label>
+                  <NumericInput
+                    step={fineStep}
+                    min={minDisp(4)}
+                    max={maxDisp(150)}
+                    value={numVal(selectedSwitch.width)}
+                    resetKey={swResetKey}
+                    ariaLabel="Cutout width"
+                    onCommit={(v) => commitNum('width', v, 4, 150)}
+                    className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-600 mb-1">H</label>
+                  <NumericInput
+                    step={fineStep}
+                    min={minDisp(4)}
+                    max={maxDisp(150)}
+                    value={numVal(selectedSwitch.height)}
+                    resetKey={swResetKey}
+                    ariaLabel="Cutout height"
+                    onCommit={(v) => commitNum('height', v, 4, 150)}
+                    className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-600 mb-1">R</label>
+                  <NumericInput
+                    step={fineStep}
+                    min={minDisp(0)}
+                    max={maxDisp(20)}
+                    value={numVal(selectedSwitch.cornerRadius)}
+                    resetKey={swResetKey}
+                    ariaLabel="Cutout corner radius"
+                    onCommit={(v) => commitNum('cornerRadius', v, 0, 20)}
+                    className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSwitch(selectedSwitch.id, {
+                    rotation: selectedSwitch.rotation === 0 ? 90 : 0,
+                  })
+                }
+                className="w-full flex items-center justify-center gap-1.5 h-8 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded transition-colors cursor-pointer"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                Rotate 90° ({selectedSwitch.rotation === 0 ? 'Vertical' : 'Horizontal'})
+              </button>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-[11px] text-slate-600 mb-1">
+                Hole Diameter ({unitSuffix})
+              </label>
+              <NumericInput
+                step={fineStep}
+                min={minDisp(4)}
+                max={maxDisp(120)}
+                value={numVal(selectedSwitch.diameter)}
+                resetKey={swResetKey}
+                ariaLabel={`Hole diameter (${unitSuffix})`}
+                onCommit={(v) => commitNum('diameter', v, 4, 120)}
+                className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+              />
+            </div>
+          )}
+        </section>
+
+        {/* Engraved Label Section */}
+        <section className="p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-semibold text-slate-900">Engraved Label</h3>
+            <span className="text-[11px] text-slate-500">Single-stroke CNC</span>
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">Function Text</label>
+            <input
+              type="text"
+              placeholder="e.g. NAV LTS"
+              value={selectedSwitch.label}
+              onChange={(e) => onUpdateSwitch(selectedSwitch.id, { label: e.target.value })}
+              className="w-full h-8 px-2.5 text-xs font-mono uppercase tracking-wide text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">
+              Sub-Label (Optional)
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. 15A or AUTO/MAN"
+              value={selectedSwitch.subLabel}
+              onChange={(e) => onUpdateSwitch(selectedSwitch.id, { subLabel: e.target.value })}
+              className="w-full h-8 px-2.5 text-xs font-mono uppercase text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">Text Font</label>
+            <select
+              value={selectedSwitch.labelFont ?? plate.headerFont ?? 'block'}
+              onChange={(e) =>
+                onUpdateSwitch(selectedSwitch.id, {
+                  labelFont: e.target.value as EngravingFontId,
+                })
+              }
+              className="w-full h-8 px-2 text-xs text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600 cursor-pointer"
+            >
+              {ENGRAVING_FONTS.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {(() => {
+            const isBold = Boolean(selectedSwitch.labelBold ?? plate.headerBold);
+            return (
+              <div className="flex items-center justify-between pt-0.5">
+                <span className="text-xs text-slate-700">Bold text</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={isBold}
+                  aria-label="Bold text"
+                  onClick={() =>
+                    onUpdateSwitch(selectedSwitch.id, { labelBold: !isBold })
+                  }
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                    isBold
+                      ? 'bg-sky-700 border-sky-700'
+                      : 'bg-slate-200 border-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                      isBold ? 'translate-x-4.5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+            );
+          })()}
+
+          <div className="grid grid-cols-2 gap-1 bg-slate-100 p-0.5 rounded">
+            {(['below', 'above'] as const).map((pos) => (
+              <button
+                key={pos}
+                type="button"
+                onClick={() => onUpdateSwitch(selectedSwitch.id, { labelPosition: pos })}
+                className={`py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+                  selectedSwitch.labelPosition === pos
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {pos === 'below' ? 'Below Hole' : 'Above Hole'}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[11px] text-slate-600 mb-1">
+                Text Size ({unitSuffix})
+              </label>
+              <NumericInput
+                step={fineStep}
+                min={minDisp(2.0)}
+                max={maxDisp(14.0)}
+                value={numVal(selectedSwitch.labelHeight)}
+                resetKey={swResetKey}
+                ariaLabel={`Text size (${unitSuffix})`}
+                onCommit={(v) => commitNum('labelHeight', v, 2.0, 14.0)}
+                className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-600 mb-1">
+                Gap from Hole ({unitSuffix})
+              </label>
+              <NumericInput
+                step={fineStep}
+                min={minDisp(1.5)}
+                max={maxDisp(30.0)}
+                value={numVal(selectedSwitch.labelOffset)}
+                resetKey={swResetKey}
+                ariaLabel={`Gap from hole (${unitSuffix})`}
+                onCommit={(v) => commitNum('labelOffset', v, 1.5, 30.0)}
+                className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[11px] text-slate-600">Letter Spacing</label>
+              <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                {selectedSwitch.letterSpacing.toFixed(2)}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={0.9}
+              step={0.05}
+              value={selectedSwitch.letterSpacing}
+              onChange={(e) =>
+                onUpdateSwitch(selectedSwitch.id, {
+                  letterSpacing: parseFloat(e.target.value),
+                })
+              }
+              className="w-full accent-sky-700"
+            />
+          </div>
+
+          <div className="space-y-1.5 pt-1">
+            <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
+              <span>Engraved divider rule</span>
+              <input
+                type="checkbox"
+                checked={selectedSwitch.showUnderline}
+                onChange={(e) =>
+                  onUpdateSwitch(selectedSwitch.id, { showUnderline: e.target.checked })
+                }
+                className="accent-sky-700 w-3.5 h-3.5"
+              />
+            </label>
+            <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
+              <span>Engraved outline frame</span>
+              <input
+                type="checkbox"
+                checked={selectedSwitch.showFrame}
+                onChange={(e) =>
+                  onUpdateSwitch(selectedSwitch.id, { showFrame: e.target.checked })
+                }
+                className="accent-sky-700 w-3.5 h-3.5"
+              />
+            </label>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              onApplyLabelToAllOffset(
+                selectedSwitch.labelOffset,
+                selectedSwitch.labelHeight,
+                selectedSwitch.labelFont ?? plate.headerFont ?? 'block',
+                Boolean(selectedSwitch.labelBold ?? plate.headerBold)
+              )
+            }
+            className="w-full py-1.5 text-[11px] font-medium text-sky-700 hover:text-sky-900 hover:bg-sky-50 border border-sky-200 rounded transition-colors cursor-pointer"
+          >
+            Match font, bold, size & gap across all switches
+          </button>
+
+          <div className="pt-2 border-t border-slate-100">
+            <div className="text-[11px] font-medium text-slate-600 mb-2">
+              Quick Marine Functions
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {MARINE_LABEL_SUGGESTIONS.map((lbl) => (
+                <button
+                  key={lbl}
+                  type="button"
+                  onClick={() => onUpdateSwitch(selectedSwitch.id, { label: lbl })}
+                  className={`px-2 py-1 text-[10px] font-mono rounded border transition-colors cursor-pointer ${
+                    selectedSwitch.label.toUpperCase() === lbl
+                      ? 'bg-sky-700 text-white border-sky-700'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-sky-400 hover:text-sky-800'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+      </aside>
+    );
+  }
+
+  // Nothing selected: Show Makera Z1 Machining Parameters & Panel Summary
+  const commitCamNum = (key: keyof CamSettings, val: number, min: number, max: number) => {
+    onUpdateCam({ [key]: Math.max(min, Math.min(max, val)) } as Partial<CamSettings>);
+  };
+
+  return (
+    <aside className="w-[292px] shrink-0 bg-white border-l border-slate-200 flex flex-col min-h-0 overflow-y-auto">
+      <div className="p-4 border-b border-slate-200">
+        <h2 className="text-xs font-semibold text-slate-900">Makera Z1 Job Setup</h2>
+        <p className="text-[11px] text-slate-500 mt-0.5">
+          Click any switch to edit its cutout and engraved text.
+        </p>
+      </div>
+
+      {customer && (customer.name || customer.email || customer.boatModel || customer.notes) && (
+        <section className="p-4 border-b border-slate-200 bg-sky-50/60 space-y-1">
+          <div className="text-[11px] font-semibold text-sky-900">Customer Order Details</div>
+          {customer.name && <div className="text-xs text-slate-900">{customer.name}</div>}
+          {customer.email && <div className="text-[11px] text-slate-600 font-mono">{customer.email}</div>}
+          {customer.boatModel && <div className="text-[11px] text-slate-700">{customer.boatModel}</div>}
+          {customer.notes && <p className="text-[11px] text-slate-600 pt-1 leading-relaxed">{customer.notes}</p>}
+        </section>
+      )}
+
+      {/* Summary metrics (unboxed clean grid) */}
+      <section className="p-4 border-b border-slate-200 grid grid-cols-2 gap-y-3 gap-x-4">
+        <div>
+          <div className="text-[11px] text-slate-500">Est. Run Time</div>
+          <div className="text-sm font-mono font-semibold tabular-nums text-slate-900">
+            {stats.estimatedMinutes.toFixed(1)} min
+          </div>
+        </div>
+        <div>
+          <div className="text-[11px] text-slate-500">Work Area Fit</div>
+          <div
+            className={`text-sm font-semibold ${
+              stats.fitsMakeraZ1 ? 'text-emerald-700' : 'text-amber-700'
+            }`}
+          >
+            {stats.fitsMakeraZ1 ? 'Fits Z1 Bed' : 'Oversized'}
+          </div>
+        </div>
+        <div>
+          <div className="text-[11px] text-slate-500">Cutouts</div>
+          <div className="text-sm font-mono tabular-nums text-slate-900">
+            {stats.cutoutCount} switch · {stats.mountingCount} mnt
+          </div>
+        </div>
+        <div>
+          <div className="text-[11px] text-slate-500">Toolpath Length</div>
+          <div className="text-sm font-mono tabular-nums text-slate-900">
+            {Math.round(stats.totalCutDistanceMm)} mm
+          </div>
+        </div>
+      </section>
+
+      {(stats.overlappingCount > 0 || stats.outOfBoundsCount > 0) && (
+        <section className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 text-[11px] text-amber-900">
+          {stats.outOfBoundsCount > 0 && (
+            <div>{stats.outOfBoundsCount} cutout(s) too close to plate edge (&lt; 3 mm).</div>
+          )}
+          {stats.overlappingCount > 0 && (
+            <div>{stats.overlappingCount} cutout(s) overlap or have &lt; 2 mm web between them.</div>
+          )}
+        </section>
+      )}
+
+      {/* Engraving Tool Settings */}
+      <section className="p-4 border-b border-slate-200 space-y-2.5">
+        <h3 className="text-xs font-semibold text-slate-900">Engraving Pass (Op 1)</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">Bit Tip Ø (mm)</label>
+            <NumericInput
+              step={0.1}
+              min={0.1}
+              max={3.0}
+              value={cam.engraveToolDiameter}
+              ariaLabel="Engraving bit tip diameter"
+              onCommit={(v) => commitCamNum('engraveToolDiameter', v, 0.1, 3.0)}
+              className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">Depth (mm)</label>
+            <NumericInput
+              step={0.05}
+              min={0.05}
+              max={2.0}
+              value={cam.engraveDepth}
+              ariaLabel="Engraving depth"
+              onCommit={(v) => commitCamNum('engraveDepth', v, 0.05, 2.0)}
+              className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">Feed (mm/min)</label>
+            <NumericInput
+              step={25}
+              min={50}
+              max={2000}
+              value={cam.engraveFeed}
+              ariaLabel="Engraving feed rate"
+              onCommit={(v) => commitCamNum('engraveFeed', v, 50, 2000)}
+              className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">Spindle RPM</label>
+            <NumericInput
+              step={500}
+              min={1000}
+              max={MAKERA_Z1_SPECS.maxRpm}
+              value={cam.engraveRpm}
+              ariaLabel="Engraving spindle RPM"
+              onCommit={(v) => commitCamNum('engraveRpm', v, 1000, MAKERA_Z1_SPECS.maxRpm)}
+              className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Cutout End Mill Settings */}
+      <section className="p-4 border-b border-slate-200 space-y-2.5">
+        <h3 className="text-xs font-semibold text-slate-900">Cutouts & Profile (Op 2)</h3>
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">End Mill Ø (mm)</label>
+            <NumericInput
+              step={0.1}
+              min={0.8}
+              max={6.35}
+              value={cam.cutToolDiameter}
+              ariaLabel="End mill diameter"
+              onCommit={(v) => commitCamNum('cutToolDiameter', v, 0.8, 6.35)}
+              className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">Stepdown (mm)</label>
+            <NumericInput
+              step={0.1}
+              min={0.1}
+              max={5.0}
+              value={cam.cutStepdown}
+              ariaLabel="Stepdown depth"
+              onCommit={(v) => commitCamNum('cutStepdown', v, 0.1, 5.0)}
+              className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">Feed (mm/min)</label>
+            <NumericInput
+              step={25}
+              min={50}
+              max={2000}
+              value={cam.cutFeed}
+              ariaLabel="Cutout feed rate"
+              onCommit={(v) => commitCamNum('cutFeed', v, 50, 2000)}
+              className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">Spindle RPM</label>
+            <NumericInput
+              step={500}
+              min={1000}
+              max={MAKERA_Z1_SPECS.maxRpm}
+              value={cam.cutRpm}
+              ariaLabel="Cutout spindle RPM"
+              onCommit={(v) => commitCamNum('cutRpm', v, 1000, MAKERA_Z1_SPECS.maxRpm)}
+              className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-2 pt-1">
+          <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
+            <span>4 Holding tabs on perimeter</span>
+            <input
+              type="checkbox"
+              checked={cam.useTabs}
+              onChange={(e) => onUpdateCam({ useTabs: e.target.checked })}
+              className="accent-sky-700 w-3.5 h-3.5"
+            />
+          </label>
+          <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
+            <span>Cut mounting screw holes</span>
+            <input
+              type="checkbox"
+              checked={cam.cutMountingHoles}
+              onChange={(e) => onUpdateCam({ cutMountingHoles: e.target.checked })}
+              className="accent-sky-700 w-3.5 h-3.5"
+            />
+          </label>
+          <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
+            <span>Cut outer plate perimeter</span>
+            <input
+              type="checkbox"
+              checked={cam.cutPerimeter}
+              onChange={(e) => onUpdateCam({ cutPerimeter: e.target.checked })}
+              className="accent-sky-700 w-3.5 h-3.5"
+            />
+          </label>
+        </div>
+      </section>
+
+      {/* Work Origin */}
+      <section className="p-4 space-y-2">
+        <h3 className="text-xs font-semibold text-slate-900">Work Zero Origin (G54)</h3>
+        <div className="grid grid-cols-2 gap-1 bg-slate-100 p-0.5 rounded">
+          {(
+            [
+              { id: 'bottom-left', label: 'Bottom-Left' },
+              { id: 'center', label: 'Plate Center' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => onUpdateCam({ origin: opt.id })}
+              className={`py-1 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+                cam.origin === opt.id
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-[11px] text-slate-500 leading-relaxed">
+          Bed travel: {MAKERA_Z1_SPECS.workX} × {MAKERA_Z1_SPECS.workY} × {MAKERA_Z1_SPECS.workZ} mm. Max {MAKERA_Z1_SPECS.maxRpm.toLocaleString()} RPM ({MAKERA_Z1_SPECS.spindleWatts}W).
+        </p>
+      </section>
+    </aside>
+  );
+}

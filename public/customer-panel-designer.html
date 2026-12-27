@@ -1,0 +1,1093 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Custom Boat Switch Panel Designer</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --bg: #f4f6f8;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #0369a1;
+      --accent-hover: #075985;
+      --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+    }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      font-family: var(--font-sans);
+      background: var(--bg); color: var(--text);
+      overflow: hidden; -webkit-font-smoothing: antialiased;
+    }
+    button, input, select, textarea { font-family: inherit; }
+    .app { display: flex; flex-direction: column; height: 100vh; width: 100vw; }
+    header {
+      height: 54px; flex-shrink: 0; background: var(--surface);
+      border-bottom: 1px solid var(--border); padding: 0 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 24px;
+    }
+    .brand { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); white-space: nowrap; }
+    .view-tabs { display: flex; align-items: center; gap: 4px; background: #f1f5f9; padding: 3px; border-radius: 6px; }
+    .view-tab { border: 0; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; padding: 6px 14px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+    .view-tab.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(15,23,42,.08); }
+    .btn-primary {
+      display: inline-flex; align-items: center; gap: 7px; border: 0; background: var(--accent); color: #fff;
+      font-size: 13px; font-weight: 600; padding: 8px 16px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      border: 1px solid var(--border); background: #f8fafc; color: #1e293b;
+      font-size: 12px; font-weight: 500; padding: 7px 10px; border-radius: 5px; cursor: pointer;
+    }
+    .btn-secondary:hover { background: #eff6ff; border-color: #93c5fd; color: #0c4a6e; }
+    .btn-danger:hover { background: #fef2f2; border-color: #fca5a5; color: #b91c1c; }
+    .workspace { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+    aside { background: var(--surface); overflow-y: auto; flex-shrink: 0; min-height: 0; }
+    aside.left { width: 268px; border-right: 1px solid var(--border); }
+    aside.right { width: 288px; border-left: 1px solid var(--border); }
+    .section { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+    .section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+    .section-title { font-size: 12px; font-weight: 600; color: var(--text); margin: 0; }
+    .hint { font-size: 11px; color: var(--muted); }
+    label.field { display: block; font-size: 11px; color: #475569; margin-bottom: 4px; }
+    input[type="text"], input[type="email"], input[type="number"], select, textarea {
+      width: 100%; border: 1px solid var(--border); background: #fff; color: var(--text);
+      border-radius: 5px; padding: 6px 8px; font-size: 12px; outline: none;
+    }
+    input[type="number"], .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+    .seg-group { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; background: #f1f5f9; padding: 2px; border-radius: 5px; }
+    .seg-btn { border: 0; background: transparent; color: #475569; font-size: 11px; font-weight: 500; padding: 5px 6px; border-radius: 4px; cursor: pointer; }
+    .seg-btn.active { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(15,23,42,.08); }
+    .mat-btn { border: 1px solid var(--border); background: #fff; border-radius: 5px; padding: 5px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .mat-btn.active { border-color: var(--accent); background: #f0f9ff; }
+    .mat-swatch { width: 100%; height: 18px; border-radius: 3px; border: 1px solid rgba(0,0,0,.14); }
+    .mat-label { font-size: 10px; font-weight: 500; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; width: 100%; text-align: center; }
+    .check-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #334155; cursor: pointer; padding: 3px 0; }
+    .check-row input { accent-color: var(--accent); width: 14px; height: 14px; }
+    .toggle-switch {
+      position: relative; width: 34px; height: 20px; border-radius: 999px;
+      border: 1px solid #cbd5e1; background: #e2e8f0; cursor: pointer;
+      padding: 0; flex-shrink: 0; transition: background .15s, border-color .15s;
+    }
+    .toggle-switch.on { background: var(--accent); border-color: var(--accent); }
+    .toggle-switch::after {
+      content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+      border-radius: 999px; background: #fff; box-shadow: 0 1px 2px rgba(15,23,42,.2);
+      transition: transform .15s;
+    }
+    .toggle-switch.on::after { transform: translateX(14px); }
+    .cutout-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid #f1f5f9; }
+    .cutout-item { display: flex; align-items: center; justify-content: space-between; padding: 6px; margin: 0 -6px; border-radius: 4px; cursor: pointer; border-bottom: 1px solid #f1f5f9; }
+    .cutout-item:hover { background: #f8fafc; }
+    .cutout-item.active { background: #e0f2fe; }
+    .cutout-name { font-size: 12px; font-weight: 500; color: var(--text); }
+    .cutout-coords { font-size: 10px; font-family: var(--font-mono); color: var(--muted); }
+    .icon-del { border: 0; background: transparent; color: #94a3b8; font-size: 15px; line-height: 1; padding: 4px 6px; cursor: pointer; border-radius: 4px; }
+    .icon-del:hover { color: #dc2626; background: #fee2e2; }
+    .quick-labels { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+    .chip-btn { border: 1px solid var(--border); background: #f8fafc; color: #334155; font-family: var(--font-mono); font-size: 10px; padding: 3px 6px; border-radius: 4px; cursor: pointer; }
+    .chip-btn:hover { border-color: #38bdf8; color: #0c4a6e; }
+    .chip-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .stage { flex: 1; min-width: 0; min-height: 0; position: relative; background: #e9eef3; overflow: hidden; user-select: none; }
+    .toolbar {
+      position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 10;
+      display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,.95);
+      border: 1px solid var(--border); border-radius: 7px; padding: 4px 8px;
+      box-shadow: 0 2px 8px rgba(15,23,42,.06);
+    }
+    .toolbar button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 0; background: transparent; color: #334155; font-size: 11px; font-weight: 500; padding: 4px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+    .toolbar button:hover:not(:disabled) { background: #f1f5f9; color: var(--text); }
+    .toolbar button.active { background: #e0f2fe; color: #0369a1; }
+    .toolbar button:disabled { opacity: 0.35; cursor: not-allowed; }
+    .toolbar button.icon-btn { padding: 4px 6px; }
+    .sep { width: 1px; height: 16px; background: var(--border); }
+    .status-bar {
+      position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 10;
+      background: rgba(255,255,255,.95); border: 1px solid var(--border); border-radius: 7px;
+      padding: 6px 14px; font-size: 11px; color: #475569; white-space: nowrap;
+      box-shadow: 0 2px 8px rgba(15,23,42,.06);
+    }
+    svg#canvas2d, canvas#canvas3d { width: 100%; height: 100%; display: block; }
+    .hidden { display: none !important; }
+    .warning-box { font-size: 11px; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 5px; padding: 7px 9px; margin-top: 8px; line-height: 1.4; }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,.45); z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .modal { width: 100%; max-width: 460px; background: #fff; border-radius: 10px; border: 1px solid var(--border); box-shadow: 0 20px 50px rgba(15,23,42,.25); overflow: hidden; }
+    .modal-head { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; }
+    .modal-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+    .modal-foot { padding: 14px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; background: #f8fafc; }
+    @media (max-width: 960px) { aside.left { width: 220px; } aside.right { width: 240px; } }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">Custom Switch Panel Designer</div>
+      <div class="view-tabs" role="tablist">
+        <button class="view-tab active" data-view="3d" id="tab3d" type="button">3D Preview</button>
+        <button class="view-tab" data-view="2d" id="tab2d" type="button">2D Layout</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+        <input type="file" id="openFileInput" accept=".json,.obj" class="hidden" />
+        <button class="btn-secondary" id="openFileBtn" type="button" title="Open saved panel (.json or .obj) · Ctrl+O" style="padding:7px 12px;font-size:13px;">Open</button>
+        <button class="btn-secondary" id="saveFileBtn" type="button" title="Save panel file (.json) · Ctrl+S" style="padding:7px 12px;font-size:13px;">Save</button>
+        <button class="btn-primary" id="openExportBtn" type="button">Export 3D CAD (.obj)</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="left">
+        <div class="section">
+          <div class="section-head"><h2 class="section-title">Add Switch Hole</h2></div>
+          <div class="grid-2">
+            <button class="btn-secondary" id="addRockerBtn" type="button">+ Rocker</button>
+            <button class="btn-secondary" id="addCircleBtn" type="button">+ Circular</button>
+          </div>
+        </div>
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Panel Plate</h2>
+            <div class="seg-group" style="width:76px;">
+              <button class="seg-btn active" data-unit="mm" type="button">mm</button>
+              <button class="seg-btn" data-unit="in" type="button">in</button>
+            </div>
+          </div>
+          <div style="margin-bottom:8px;">
+            <label class="field" for="plateName">Panel Name</label>
+            <input type="text" id="plateName" />
+          </div>
+          <div class="grid-2">
+            <div><label class="field" id="lblW">Width (mm)</label><input type="number" step="1" id="plateW" /></div>
+            <div><label class="field" id="lblH">Height (mm)</label><input type="number" step="1" id="plateH" /></div>
+            <div><label class="field" id="lblT">Thickness (mm)</label><input type="number" step="0.1" id="plateT" /></div>
+            <div><label class="field" id="lblR">Corner R (mm)</label><input type="number" step="0.5" id="plateR" /></div>
+          </div>
+          <div id="sizeWarn" class="warning-box hidden"></div>
+        </div>
+        <div class="section">
+          <div class="section-head"><h2 class="section-title">Material Finish</h2><span class="hint" id="matName"></span></div>
+          <div class="grid-3" id="materialGrid"></div>
+        </div>
+        <div class="section">
+          <div class="section-head"><h2 class="section-title">Mounting &amp; Border</h2></div>
+          <div class="seg-group" style="margin-bottom:8px;" id="mountPatternGroup">
+            <button class="seg-btn" data-mount="none" type="button">None</button>
+            <button class="seg-btn active" data-mount="4-corner" type="button">4 Holes</button>
+            <button class="seg-btn" data-mount="6-hole" type="button">6 Holes</button>
+          </div>
+          <div class="grid-2" id="mountDims">
+            <div><label class="field" id="lblMountDia">Hole Ø (mm)</label><input type="number" step="0.1" id="mountDia" /></div>
+            <div><label class="field" id="lblMountInset">Edge Inset (mm)</label><input type="number" step="0.5" id="mountInset" /></div>
+          </div>
+          <div style="margin-top:8px;">
+            <label class="check-row"><span>Engraved perimeter border</span><input type="checkbox" id="borderEnabled" /></label>
+          </div>
+          <div style="margin-top:6px;">
+            <label class="field" for="headerTitle">Optional Top Title</label>
+            <input type="text" id="headerTitle" placeholder="e.g. HELM POWER" />
+          </div>
+          <div style="margin-top:6px;">
+            <label class="field" for="globalFont">Text Font (All Labels)</label>
+            <select id="globalFont"></select>
+          </div>
+          <div class="check-row" style="margin-top:6px;">
+            <span>Bold text (all labels) <span class="hint hidden" id="globalBoldMixed" style="margin-left:4px;">Mixed</span></span>
+            <button type="button" role="switch" aria-checked="false" aria-label="Bold text for all labels" class="toggle-switch" id="globalBold"></button>
+          </div>
+        </div>
+        <div class="section">
+          <div class="section-head">
+            <h2 class="section-title">Switches (<span id="swCount">0</span>)</h2>
+            <button type="button" id="deselectBtn" style="border:0;background:none;color:var(--accent);font-size:11px;cursor:pointer;">Clear</button>
+          </div>
+          <ul class="cutout-list" id="cutoutList"></ul>
+        </div>
+      </aside>
+
+      <div class="stage" id="stage">
+        <div class="toolbar">
+          <button id="undoBtn" class="icon-btn" type="button" title="Undo (Ctrl+Z)" disabled>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
+            Undo
+          </button>
+          <button id="redoBtn" class="icon-btn" type="button" title="Redo (Ctrl+Y)" disabled>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13"/></svg>
+            Redo
+          </button>
+          <span class="sep"></span>
+          <button id="snapToggleBtn" class="active" type="button">Snap: 1 mm</button>
+          <span class="sep"></span>
+          <button id="distributeBtn" type="button">Space Evenly</button>
+          <button id="alignYBtn" type="button">Center Row</button>
+          <button id="centerGroupBtn" type="button">Center Plate</button>
+          <span class="sep"></span>
+          <button id="resetViewBtn" type="button">Reset View</button>
+        </div>
+        <canvas id="canvas3d"></canvas>
+        <svg id="canvas2d" class="hidden"></svg>
+        <div class="status-bar" id="statusBar">Drag to orbit 3D view · Switch to 2D Layout to drag holes</div>
+      </div>
+
+      <aside class="right" id="rightInspector"></aside>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="exportModal">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <div style="font-size:15px;font-weight:700;">Export 3D CAD File</div>
+          <div class="hint" id="exportSubtitle"></div>
+        </div>
+        <button class="icon-del" id="closeExportBtn" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12px;color:#475569;margin:0;line-height:1.5;">
+          Download your custom panel as a 3D Wavefront CAD file (<strong>.obj</strong>) in millimeters with all cutouts and engraved lettering included. Send this file back to have your panel machined.
+        </p>
+        <div class="grid-2">
+          <div><label class="field" for="custName">Your Name (Optional)</label><input type="text" id="custName" placeholder="Alex Morgan" /></div>
+          <div><label class="field" for="custEmail">Email (Optional)</label><input type="email" id="custEmail" placeholder="alex@example.com" /></div>
+        </div>
+        <div><label class="field" for="custBoat">Boat Make / Model (Optional)</label><input type="text" id="custBoat" placeholder="e.g. 2022 Grady-White Fisherman 216" /></div>
+        <div><label class="field" for="custNotes">Special Notes (Optional)</label><textarea id="custNotes" rows="3" placeholder="Any wiring, finish, or mounting details..."></textarea></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-secondary" id="cancelExportBtn" type="button">Cancel</button>
+        <button class="btn-primary" id="downloadObjBtn" type="button">Download 3D CAD (.obj)</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+  const MM_PER_IN = 25.4;
+  const MAX_BED = 200;
+  const MATERIALS = [
+    { id: 'black-acrylic', name: 'Matte Black Acrylic', short: 'Black Acrylic', surface: '#1F242B', surface2: '#2D353F', edge: '#0F1317', wall: '#374151', engrave: '#F1F5F9' },
+    { id: 'black-anodized', name: 'Black Anodized Aluminum', short: 'Anodized Al', surface: '#1B1D21', surface2: '#31363E', edge: '#0D0F12', wall: '#94A3B8', engrave: '#E2E8F0' },
+    { id: 'brushed-aluminum', name: 'Brushed 6061 Aluminum', short: 'Brushed Al', surface: '#CBD2D9', surface2: '#E5E9ED', edge: '#64748B', wall: '#64748B', engrave: '#1E293B' },
+    { id: 'carbon-fiber', name: 'Matte Carbon Fiber', short: 'Carbon Fiber', surface: '#23262B', surface2: '#15181C', edge: '#090A0C', wall: '#475569', engrave: '#F8FAFC' },
+    { id: 'white-hdpe', name: 'Marine White HDPE', short: 'White HDPE', surface: '#F1F5F9', surface2: '#E2E8F0', edge: '#94A3B8', wall: '#94A3B8', engrave: '#0F172A' },
+    { id: 'navy-laminate', name: 'Navy / White Laminate', short: 'Navy Lam.', surface: '#16324F', surface2: '#214A74', edge: '#0C1E30', wall: '#CBD5E1', engrave: '#F8FAFC' },
+    { id: 'black-white-laminate', name: 'Black / White Laminate', short: 'Black Lam.', surface: '#14171A', surface2: '#23282E', edge: '#080A0C', wall: '#E2E8F0', engrave: '#FFFFFF' },
+    { id: 'brushed-brass', name: 'Brushed Marine Brass', short: 'Brushed Brass', surface: '#C9A44C', surface2: '#E5CA78', edge: '#8A6B24', wall: '#8F6F26', engrave: '#2B200B' },
+    { id: 'teak-wood', name: 'Marine Teak Wood', short: 'Teak Wood', surface: '#8C5A32', surface2: '#B37B48', edge: '#563419', wall: '#5E391C', engrave: '#241307' },
+  ];
+  const PRESETS = [
+    { id: 'carling-contura', shape: 'rocker', name: 'Carling Contura II/III/V', width: 21.1, height: 36.8, cornerRadius: 0.8, diameter: 0 },
+    { id: 'mini-rocker', shape: 'rocker', name: 'Blue Sea Mini Rocker', width: 13.8, height: 19.2, cornerRadius: 0.6, diameter: 0 },
+    { id: 'kcd1-rocker', shape: 'rocker', name: 'KCD1 Compact Rocker', width: 13.0, height: 19.2, cornerRadius: 0.5, diameter: 0 },
+    { id: 'heavy-rocker', shape: 'rocker', name: 'Wide Marine Rocker', width: 25.0, height: 37.2, cornerRadius: 1.0, diameter: 0 },
+    { id: 'custom-rocker', shape: 'rocker', name: 'Custom Rectangular', width: 20.0, height: 30.0, cornerRadius: 1.0, diameter: 0 },
+    { id: 'push-19', shape: 'circle', name: '19 mm Marine Pushbutton', width: 0, height: 0, cornerRadius: 0, diameter: 19.2 },
+    { id: 'push-16', shape: 'circle', name: '16 mm Anti-Vandal Button', width: 0, height: 0, cornerRadius: 0, diameter: 16.2 },
+    { id: 'push-22', shape: 'circle', name: '22 mm Standard Rotary/Push', width: 0, height: 0, cornerRadius: 0, diameter: 22.2 },
+    { id: 'toggle-12', shape: 'circle', name: '12 mm Toggle / Breaker Boot', width: 0, height: 0, cornerRadius: 0, diameter: 12.2 },
+    { id: 'aux-28', shape: 'circle', name: '12V Socket / USB Outlet', width: 0, height: 0, cornerRadius: 0, diameter: 28.6 },
+    { id: 'custom-circle', shape: 'circle', name: 'Custom Circular', width: 0, height: 0, cornerRadius: 0, diameter: 20.0 },
+  ];
+  const MARINE_LABELS = [
+    'NAV LTS','ANCHOR','BILGE','LIVEWELL','DECK LTS','COURTESY',
+    'SPREADER','HORN','BLOWER','WIPER','WASH DOWN','BAITWELL',
+    'CABIN','STEREO','VHF','TRIM','START','12V AUX','USB','ACC 1','ACC 2'
+  ];
+  const GLYPHS = {
+    A:{w:4.4,s:[[[0,6],[2.2,0],[4.4,6]],[[0.85,3.9],[3.55,3.9]]]},
+    B:{w:4.0,s:[[[0,6],[0,0],[2.8,0],[3.6,0.7],[3.6,2.0],[2.8,2.8],[0,2.8]],[[2.8,2.8],[3.9,3.5],[3.9,5.1],[2.9,6],[0,6]]]},
+    C:{w:4.0,s:[[[4.0,1.1],[3.0,0],[1.2,0],[0,1.2],[0,4.8],[1.2,6],[3.0,6],[4.0,4.9]]]},
+    D:{w:4.0,s:[[[0,6],[0,0],[2.4,0],[3.9,1.4],[3.9,4.6],[2.4,6],[0,6]]]},
+    E:{w:3.6,s:[[[3.6,0],[0,0],[0,6],[3.6,6]],[[0,2.9],[2.7,2.9]]]},
+    F:{w:3.5,s:[[[3.5,0],[0,0],[0,6]],[[0,2.9],[2.6,2.9]]]},
+    G:{w:4.2,s:[[[4.1,1.1],[3.1,0],[1.2,0],[0,1.2],[0,4.8],[1.2,6],[3.2,6],[4.1,5.0],[4.1,3.1],[2.3,3.1]]]},
+    H:{w:4.0,s:[[[0,0],[0,6]],[[4.0,0],[4.0,6]],[[0,2.9],[4.0,2.9]]]},
+    I:{w:2.0,s:[[[0.2,0],[1.8,0]],[[1.0,0],[1.0,6]],[[0.2,6],[1.8,6]]]},
+    J:{w:3.4,s:[[[3.3,0],[3.3,4.6],[2.2,6],[0.9,6],[0,4.9]]]},
+    K:{w:4.0,s:[[[0,0],[0,6]],[[3.9,0],[0,3.5]],[[1.3,2.3],[4.0,6]]]},
+    L:{w:3.4,s:[[[0,0],[0,6],[3.4,6]]]},
+    M:{w:4.8,s:[[[0,6],[0,0],[2.4,3.8],[4.8,0],[4.8,6]]]},
+    N:{w:4.0,s:[[[0,6],[0,0],[4.0,6],[4.0,0]]]},
+    O:{w:4.2,s:[[[1.2,0],[3.0,0],[4.2,1.3],[4.2,4.7],[3.0,6],[1.2,6],[0,4.7],[0,1.3],[1.2,0]]]},
+    P:{w:3.9,s:[[[0,6],[0,0],[2.8,0],[3.8,0.9],[3.8,2.4],[2.8,3.3],[0,3.3]]]},
+    Q:{w:4.3,s:[[[1.2,0],[3.0,0],[4.2,1.3],[4.2,4.6],[3.0,6],[1.2,6],[0,4.6],[0,1.3],[1.2,0]],[[2.4,4.2],[4.3,6.2]]]},
+    R:{w:4.0,s:[[[0,6],[0,0],[2.8,0],[3.8,0.9],[3.8,2.3],[2.8,3.2],[0,3.2]],[[2.1,3.2],[4.0,6]]]},
+    S:{w:4.0,s:[[[3.9,1.0],[2.9,0],[1.1,0],[0.1,0.9],[0.1,2.0],[1.1,2.8],[2.9,3.1],[4.0,4.0],[4.0,5.1],[2.9,6],[1.0,6],[0,5.0]]]},
+    T:{w:4.0,s:[[[0,0],[4.0,0]],[[2.0,0],[2.0,6]]]},
+    U:{w:4.0,s:[[[0,0],[0,4.7],[1.1,6],[2.9,6],[4.0,4.7],[4.0,0]]]},
+    V:{w:4.2,s:[[[0,0],[2.1,6],[4.2,0]]]},
+    W:{w:5.4,s:[[[0,0],[1.2,6],[2.7,1.8],[4.2,6],[5.4,0]]]},
+    X:{w:4.0,s:[[[0,0],[4.0,6]],[[4.0,0],[0,6]]]},
+    Y:{w:4.0,s:[[[0,0],[2.0,2.9],[4.0,0]],[[2.0,2.9],[2.0,6]]]},
+    Z:{w:3.8,s:[[[0,0],[3.8,0],[0,6],[3.8,6]]]},
+    '0':{w:4.0,s:[[[1.1,0],[2.9,0],[3.9,1.2],[3.9,4.8],[2.9,6],[1.1,6],[0.1,4.8],[0.1,1.2],[1.1,0]],[[0.6,5.0],[3.4,1.0]]]},
+    '1':{w:2.8,s:[[[0.5,1.1],[1.6,0],[1.6,6]],[[0.4,6],[2.8,6]]]},
+    '2':{w:3.9,s:[[[0.1,1.2],[1.1,0],[2.9,0],[3.9,1.0],[3.9,2.2],[0,6],[3.9,6]]]},
+    '3':{w:3.9,s:[[[0.1,0.9],[1.1,0],[2.9,0],[3.8,0.9],[3.8,2.0],[2.7,2.9],[1.6,2.9]],[[2.7,2.9],[3.9,3.8],[3.9,5.0],[2.8,6],[1.0,6],[0,5.0]]]},
+    '4':{w:4.0,s:[[[2.9,6],[2.9,0],[0,4.1],[4.0,4.1]]]},
+    '5':{w:3.9,s:[[[3.7,0],[0.3,0],[0.1,2.7],[1.2,2.3],[2.8,2.3],[3.9,3.3],[3.9,4.9],[2.8,6],[1.0,6],[0,5.0]]]},
+    '6':{w:3.9,s:[[[3.7,0.9],[2.7,0],[1.2,0],[0.1,1.3],[0.1,4.8],[1.1,6],[2.8,6],[3.9,4.9],[3.9,3.7],[2.8,2.8],[1.1,2.8],[0.1,3.7]]]},
+    '7':{w:3.8,s:[[[0,0],[3.8,0],[1.3,6]]]},
+    '8':{w:4.0,s:[[[1.1,2.9],[0.2,2.1],[0.2,0.9],[1.1,0],[2.9,0],[3.8,0.9],[3.8,2.1],[2.9,2.9],[1.1,2.9],[0.1,3.8],[0.1,5.0],[1.1,6],[2.9,6],[3.9,5.0],[3.9,3.8],[2.9,2.9]]]},
+    '9':{w:3.9,s:[[[3.8,2.5],[2.8,3.3],[1.1,3.3],[0.1,2.4],[0.1,1.1],[1.1,0],[2.8,0],[3.8,1.2],[3.8,4.7],[2.7,6],[1.1,6],[0.2,5.1]]]},
+    ' ':{w:2.8,s:[]}, '-': {w:3.0,s:[[[0.3,3.1],[2.7,3.1]]]}, '/': {w:3.2,s:[[[0.2,6],[3.0,0]]]},
+    '+':{w:3.6,s:[[[0.3,3.0],[3.3,3.0]],[[1.8,1.5],[1.8,4.5]]]},
+    '.':{w:1.4,s:[[[0.6,5.6],[0.8,5.6],[0.8,6.0],[0.6,6.0],[0.6,5.6]]]},
+    ':':{w:1.4,s:[[[0.6,2.0],[0.8,2.0],[0.8,2.4],[0.6,2.4],[0.6,2.0]],[[0.6,5.4],[0.8,5.4],[0.8,5.8],[0.6,5.8],[0.6,5.4]]]},
+    '&':{w:4.4,s:[[[4.2,6],[0.8,2.2],[0.8,0.9],[1.7,0],[2.8,0],[3.5,0.9],[3.5,1.8],[0.1,4.3],[0.1,5.2],[1.1,6],[2.5,6],[4.1,3.9]]]},
+    '(':{w:2.0,s:[[[1.6,0],[0.6,1.3],[0.4,3.0],[0.6,4.7],[1.6,6]]]},
+    ')':{w:2.0,s:[[[0.4,0],[1.4,1.3],[1.6,3.0],[1.4,4.7],[0.4,6]]]},
+  };
+  const ENGRAVING_FONTS = [
+    { id: 'block', name: 'Helm Block' },
+    { id: 'futura', name: 'Futura Medium' },
+    { id: 'helvetica', name: 'Helvetica Neue Medium' },
+    { id: 'arial', name: 'Arial' },
+    { id: 'condensed', name: 'Condensed Sans' },
+    { id: 'extended', name: 'Extended Marine' },
+    { id: 'italic', name: 'Sport Italic' },
+    { id: 'serif', name: 'Classic Serif' },
+    { id: 'stencil', name: 'Military Stencil' },
+  ];
+  const STENCIL_OVERRIDES = {
+    A:{w:4.4,s:[[[0,6],[1.95,0.7]],[[2.45,0.7],[4.4,6]],[[1.25,3.9],[3.15,3.9]]]},
+    B:{w:4.0,s:[[[0,0],[0,6]],[[0.7,0],[2.8,0],[3.6,0.7],[3.6,2.0],[2.8,2.8],[0.7,2.8]],[[0.7,2.8],[2.8,2.8],[3.9,3.5],[3.9,5.1],[2.9,6],[0.7,6]]]},
+    D:{w:4.0,s:[[[0,0],[0,6]],[[0.75,0],[2.4,0],[3.9,1.4],[3.9,4.6],[2.4,6],[0.75,6]]]},
+    E:{w:3.6,s:[[[0,0],[0,6]],[[0.75,0],[3.6,0]],[[0.75,2.9],[2.7,2.9]],[[0.75,6],[3.6,6]]]},
+    F:{w:3.5,s:[[[0,0],[0,6]],[[0.75,0],[3.5,0]],[[0.75,2.9],[2.6,2.9]]]},
+    H:{w:4.0,s:[[[0,0],[0,6]],[[4.0,0],[4.0,6]],[[0.75,2.9],[3.25,2.9]]]},
+    K:{w:4.0,s:[[[0,0],[0,6]],[[3.9,0],[0.75,2.9]],[[1.6,2.7],[4.0,6]]]},
+    N:{w:4.0,s:[[[0,0],[0,6]],[[0.75,0.5],[3.25,5.5]],[[4.0,0],[4.0,6]]]},
+    O:{w:4.2,s:[[[1.7,0],[1.2,0],[0,1.3],[0,4.7],[1.2,6],[1.7,6]],[[2.5,0],[3.0,0],[4.2,1.3],[4.2,4.7],[3.0,6],[2.5,6]]]},
+    P:{w:3.9,s:[[[0,0],[0,6]],[[0.75,0],[2.8,0],[3.8,0.9],[3.8,2.4],[2.8,3.3],[0.75,3.3]]]},
+    Q:{w:4.3,s:[[[1.7,0],[1.2,0],[0,1.3],[0,4.6],[1.2,6],[1.7,6]],[[2.5,0],[3.0,0],[4.2,1.3],[4.2,4.6],[3.0,6],[2.5,6]],[[2.6,4.4],[4.3,6.2]]]},
+    R:{w:4.0,s:[[[0,0],[0,6]],[[0.75,0],[2.8,0],[3.8,0.9],[3.8,2.3],[2.8,3.2],[0.75,3.2]],[[2.1,3.6],[4.0,6]]]},
+    '0':{w:4.0,s:[[[1.6,0],[1.1,0],[0.1,1.2],[0.1,4.8],[1.1,6],[1.6,6]],[[2.4,0],[2.9,0],[3.9,1.2],[3.9,4.8],[2.9,6],[2.4,6]]]},
+    '4':{w:4.0,s:[[[2.9,0],[2.9,6]],[[2.2,0.6],[0,4.1],[2.2,4.1]],[[3.5,4.1],[4.0,4.1]]]},
+    '6':{w:3.9,s:[[[3.7,0.9],[2.7,0],[1.2,0],[0.1,1.3],[0.1,4.8],[1.1,6],[1.7,6]],[[2.4,6],[2.8,6],[3.9,4.9],[3.9,3.7],[2.8,2.8],[1.1,2.8],[0.6,3.3]]]},
+    '8':{w:4.0,s:[[[1.6,0],[1.1,0],[0.2,0.9],[0.2,2.1],[1.1,2.9],[1.6,2.9]],[[2.4,0],[2.9,0],[3.8,0.9],[3.8,2.1],[2.9,2.9],[2.4,2.9]],[[1.6,2.9],[1.1,2.9],[0.1,3.8],[0.1,5.0],[1.1,6],[1.6,6]],[[2.4,2.9],[2.9,2.9],[3.9,3.8],[3.9,5.0],[2.9,6],[2.4,6]]]},
+    '9':{w:3.9,s:[[[3.3,2.9],[2.8,3.3],[1.1,3.3],[0.1,2.4],[0.1,1.1],[1.1,0],[1.7,0]],[[2.4,0],[2.8,0],[3.8,1.2],[3.8,4.7],[2.7,6],[1.1,6],[0.2,5.1]]]},
+  };
+  const FUTURA_OVERRIDES = {
+    A:{w:4.5,s:[[[0,6],[2.25,0],[4.5,6]],[[0.95,4.15],[3.55,4.15]]]},
+    C:{w:4.5,s:[[[4.35,1.3],[3.3,0.2],[2.15,0],[1.0,0.4],[0.2,1.4],[0,3.0],[0.2,4.6],[1.0,5.6],[2.15,6],[3.3,5.8],[4.35,4.7]]]},
+    E:{w:3.1,s:[[[3.1,0],[0,0],[0,6],[3.1,6]],[[0,2.85],[2.5,2.85]]]},
+    F:{w:2.9,s:[[[2.9,0],[0,0],[0,6]],[[0,2.85],[2.4,2.85]]]},
+    G:{w:4.7,s:[[[4.4,1.2],[3.35,0.2],[2.2,0],[1.0,0.4],[0.2,1.4],[0,3.0],[0.2,4.6],[1.0,5.6],[2.2,6],[3.5,5.7],[4.5,4.5],[4.5,3.1],[2.7,3.1]]]},
+    I:{w:1.0,s:[[[0.5,0],[0.5,6]]]},
+    J:{w:2.4,s:[[[2.1,0],[2.1,4.6],[1.6,5.6],[0.8,6],[0,5.6]]]},
+    M:{w:5.2,s:[[[0,6],[0.65,0],[2.6,5.5],[4.55,0],[5.2,6]]]},
+    N:{w:4.4,s:[[[0,6],[0,0],[4.4,6],[4.4,0]]]},
+    O:{w:4.8,s:[[[2.4,0],[3.7,0.4],[4.6,1.5],[4.8,3.0],[4.6,4.5],[3.7,5.6],[2.4,6],[1.1,5.6],[0.2,4.5],[0,3.0],[0.2,1.5],[1.1,0.4],[2.4,0]]]},
+    Q:{w:4.9,s:[[[2.4,0],[3.7,0.4],[4.6,1.5],[4.8,3.0],[4.6,4.5],[3.7,5.6],[2.4,6],[1.1,5.6],[0.2,4.5],[0,3.0],[0.2,1.5],[1.1,0.4],[2.4,0]],[[3.0,4.3],[4.9,6.2]]]},
+    '1':{w:2.0,s:[[[0.2,0.4],[1.2,0],[1.2,6]]]},
+  };
+  const HELVETICA_OVERRIDES = {
+    I:{w:1.2,s:[[[0.6,0],[0.6,6]]]},
+    C:{w:4.1,s:[[[4.05,1.5],[3.4,0.3],[2.2,0],[1.1,0.3],[0.25,1.3],[0,3.0],[0.25,4.7],[1.1,5.7],[2.2,6],[3.4,5.7],[4.05,4.5]]]},
+    G:{w:4.3,s:[[[4.1,1.4],[3.4,0.3],[2.2,0],[1.05,0.3],[0.25,1.3],[0,3.0],[0.25,4.7],[1.05,5.7],[2.2,6],[3.45,5.7],[4.2,4.6],[4.2,3.0],[2.5,3.0]]]},
+    M:{w:4.8,s:[[[0,6],[0,0],[2.4,5.2],[4.8,0],[4.8,6]]]},
+    O:{w:4.3,s:[[[2.15,0],[3.35,0.35],[4.1,1.4],[4.3,3.0],[4.1,4.6],[3.35,5.65],[2.15,6],[0.95,5.65],[0.2,4.6],[0,3.0],[0.2,1.4],[0.95,0.35],[2.15,0]]]},
+    R:{w:4.1,s:[[[0,6],[0,0],[2.7,0],[3.65,0.65],[3.75,1.65],[3.5,2.5],[2.6,3.0],[0,3.0]],[[2.7,3.0],[3.5,3.7],[3.85,6]]]},
+    '1':{w:2.2,s:[[[0.1,1.1],[1.2,0.8],[1.5,0],[1.5,6]]]},
+    '7':{w:3.7,s:[[[0,0],[3.7,0],[2.3,2.4],[1.2,6]]]},
+  };
+  const ARIAL_OVERRIDES = {
+    I:{w:1.2,s:[[[0.6,0],[0.6,6]]]},
+    E:{w:3.5,s:[[[3.5,0],[0,0],[0,6],[3.5,6]],[[0,3.1],[3.0,3.1]]]},
+    F:{w:3.3,s:[[[3.3,0],[0,0],[0,6]],[[0,3.1],[2.8,3.1]]]},
+    G:{w:4.3,s:[[[4.15,1.2],[3.3,0.2],[2.15,0],[1.0,0.35],[0.2,1.4],[0,3.0],[0.2,4.6],[1.0,5.65],[2.2,6],[3.6,5.6],[4.25,4.9],[4.25,3.2],[2.4,3.2]]]},
+    J:{w:3.0,s:[[[2.7,0],[2.7,4.5],[2.2,5.6],[1.3,6],[0.45,5.6],[0,4.6]]]},
+    R:{w:4.2,s:[[[0,6],[0,0],[2.6,0],[3.6,0.7],[3.6,2.1],[2.6,2.9],[0,2.9]],[[2.1,2.9],[4.2,6]]]},
+    '1':{w:2.3,s:[[[0.2,1.4],[1.5,0],[1.5,6]]]},
+  };
+  function getStyledGlyph(ch, base, fontId) {
+    if (fontId === 'stencil' && STENCIL_OVERRIDES[ch]) return STENCIL_OVERRIDES[ch];
+    if (fontId === 'futura' && FUTURA_OVERRIDES[ch]) return FUTURA_OVERRIDES[ch];
+    if (fontId === 'helvetica' && HELVETICA_OVERRIDES[ch]) return HELVETICA_OVERRIDES[ch];
+    if (fontId === 'arial' && ARIAL_OVERRIDES[ch]) return ARIAL_OVERRIDES[ch];
+    if (fontId !== 'serif' || ch === 'I') return base;
+    const extra = [], seen = new Set();
+    const addSerif = (x, y, len) => { const k = x.toFixed(2) + ',' + y.toFixed(2); if (!seen.has(k)) { seen.add(k); extra.push([[x - len, y], [x + len, y]]); } };
+    base.s.forEach((st) => {
+      if (st.length < 2) return;
+      const a = st[0], b = st[1], z = st[st.length - 1], y = st[st.length - 2];
+      if ((a[1] === 0 || a[1] === 6) && Math.abs(b[1] - a[1]) >= 1.2) addSerif(a[0], a[1], Math.abs(b[0] - a[0]) < 0.35 ? 0.52 : 0.42);
+      if ((z[1] === 0 || z[1] === 6) && Math.abs(y[1] - z[1]) >= 1.2) addSerif(z[0], z[1], Math.abs(y[0] - z[0]) < 0.35 ? 0.52 : 0.42);
+    });
+    if (ch === 'T') extra.push([[0, 0], [0, 0.85]], [[4.0, 0], [4.0, 0.85]]);
+    else if (ch === 'E') extra.push([[3.6, 0], [3.6, 0.8]], [[3.6, 5.2], [3.6, 6]], [[2.7, 2.3], [2.7, 3.5]]);
+    else if (ch === 'F') extra.push([[3.5, 0], [3.5, 0.8]], [[2.6, 2.3], [2.6, 3.5]]);
+    else if (ch === 'L') extra.push([[3.4, 5.1], [3.4, 6]]);
+    else if (ch === 'Z') extra.push([[0, 0], [0, 0.8]], [[3.8, 5.2], [3.8, 6]]);
+    return { w: base.w, s: [...base.s, ...extra] };
+  }
+  function r3(n) { return Math.round(n * 1000) / 1000; }
+  function textToPolylines(raw, cx, topY, capH, spacing = 0.25, fontId = 'block', bold = false) {
+    const text = String(raw || '').toUpperCase();
+    if (!text.trim()) return { polylines: [], width: 0 };
+    const xFactor = fontId === 'condensed' ? 0.72 : fontId === 'extended' ? 1.28 : fontId === 'futura' ? 1.06 : fontId === 'helvetica' ? 0.98 : fontId === 'arial' ? 1.03 : fontId === 'serif' ? 1.05 : 1.0;
+    const shear = fontId === 'italic' ? 0.25 : 0;
+    const gapMult = fontId === 'condensed' ? 0.78 : fontId === 'extended' ? 1.22 : fontId === 'futura' ? 1.08 : fontId === 'helvetica' ? 0.9 : fontId === 'arial' ? 0.96 : fontId === 'serif' ? 1.12 : 1.0;
+    const scaleY = capH / 6.0, scaleX = scaleY * xFactor;
+    const boldDx = bold ? Math.max(0.14, capH * 0.042) : 0;
+    const gap = (1.15 + spacing * 2.2) * scaleY * gapMult + (bold ? boldDx * 2.2 : 0);
+    const resolved = Array.from(text).map((ch) => getStyledGlyph(ch, GLYPHS[ch] || GLYPHS[' '], fontId));
+    let totalW = 0;
+    resolved.forEach((g, i) => { totalW += g.w * scaleX; if (i < resolved.length - 1) totalW += gap; });
+    const slantOff = shear * 3.0 * scaleY;
+    let cursor = cx - totalW / 2 - slantOff;
+    const polylines = [];
+    const passOffsets = bold ? [-boldDx, boldDx] : [0];
+    resolved.forEach((g, i) => {
+      g.s.forEach((st) => {
+        passOffsets.forEach((dx) => {
+          polylines.push(st.map(([gx, gy]) => ({ x: cursor + dx + gx * scaleX + (6 - gy) * shear * scaleY, y: topY + gy * scaleY })));
+        });
+      });
+      cursor += g.w * scaleX + (i < resolved.length - 1 ? gap : 0);
+    });
+    return { polylines, width: totalW + boldDx * 2 + (shear > 0 ? slantOff * 1.4 : 0) };
+  }
+  function roundedRectPts(cx, cy, w, h, rad, steps = 6) {
+    const hw = w / 2, hh = h / 2, r = Math.max(0, Math.min(rad, hw, hh));
+    if (r < 0.02) return [{ x: cx - hw, y: cy - hh }, { x: cx + hw, y: cy - hh }, { x: cx + hw, y: cy + hh }, { x: cx - hw, y: cy + hh }];
+    const pts = [], corners = [
+      [cx + hw - r, cy - hh + r, -Math.PI / 2, 0],
+      [cx + hw - r, cy + hh - r, 0, Math.PI / 2],
+      [cx - hw + r, cy + hh - r, Math.PI / 2, Math.PI],
+      [cx - hw + r, cy - hh + r, Math.PI, Math.PI * 1.5],
+    ];
+    for (const [ox, oy, a0, a1] of corners) {
+      for (let i = 0; i <= steps; i++) {
+        const a = a0 + (a1 - a0) * (i / steps);
+        pts.push({ x: ox + Math.cos(a) * r, y: oy + Math.sin(a) * r });
+      }
+    }
+    return pts;
+  }
+  function circlePts(cx, cy, dia, segs = 24) {
+    const r = Math.max(0.1, dia / 2), pts = [];
+    for (let i = 0; i < segs; i++) { const a = (i / segs) * Math.PI * 2; pts.push({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r }); }
+    return pts;
+  }
+  function switchBounds(sw) {
+    if (sw.shape === 'circle') return { w: sw.diameter, h: sw.diameter, r: sw.diameter / 2 };
+    const w = sw.rotation === 90 ? sw.height : sw.width, h = sw.rotation === 90 ? sw.width : sw.height;
+    return { w, h, r: Math.min(sw.cornerRadius, Math.min(w, h) / 2) };
+  }
+  function mountingHoles(plate) {
+    if (plate.mountingPattern === 'none') return [];
+    const d = Math.max(2, Math.min(plate.mountingInset, Math.min(plate.width, plate.height) / 3));
+    const list = [{ x: d, y: d }, { x: plate.width - d, y: d }, { x: plate.width - d, y: plate.height - d }, { x: d, y: plate.height - d }];
+    if (plate.mountingPattern === '6-hole') list.push({ x: plate.width / 2, y: d }, { x: plate.width / 2, y: plate.height - d });
+    return list;
+  }
+  function getSwitchEngraving(sw) {
+    const { w, h } = switchBounds(sw), polylines = [], isBelow = sw.labelPosition !== 'above';
+    const fontId = sw.labelFont || state.plate.headerFont || 'block';
+    const isBold = sw.labelBold !== undefined ? Boolean(sw.labelBold) : Boolean(state.plate.headerBold);
+    const mh = Math.max(1.8, sw.labelHeight), sh = Math.max(1.6, mh * 0.65);
+    const topY = isBelow ? sw.y + h / 2 + sw.labelOffset : sw.y - h / 2 - sw.labelOffset - mh;
+    const main = textToPolylines(sw.label, sw.x, topY, mh, sw.letterSpacing, fontId, isBold);
+    polylines.push(...main.polylines);
+    const subY = isBelow ? topY + mh + Math.max(1.6, mh * 0.48) : topY - Math.max(1.6, mh * 0.48) - sh;
+    let subW = 0;
+    if (sw.subLabel && sw.subLabel.trim()) {
+      const sub = textToPolylines(sw.subLabel, sw.x, subY, sh, sw.letterSpacing * 0.8, fontId, isBold);
+      polylines.push(...sub.polylines); subW = sub.width;
+    }
+    if (sw.showUnderline && sw.label.trim()) {
+      const rw = Math.max(w * 0.85, main.width + 2);
+      const ry = isBelow ? sw.y + h / 2 + sw.labelOffset * 0.52 : sw.y - h / 2 - sw.labelOffset * 0.52;
+      polylines.push([{ x: sw.x - rw / 2, y: ry }, { x: sw.x + rw / 2, y: ry }]);
+    }
+    const contentW = Math.max(w, main.width, subW);
+    const minY = Math.min(sw.y - h / 2, sw.label.trim() ? topY : sw.y - h / 2, sw.subLabel.trim() ? subY : sw.y - h / 2);
+    const maxY = Math.max(sw.y + h / 2, sw.label.trim() ? topY + mh : sw.y + h / 2, sw.subLabel.trim() ? subY + sh : sw.y + h / 2);
+    if (sw.showFrame) {
+      const fp = roundedRectPts(sw.x, (minY + maxY) / 2, contentW + 6.4, maxY - minY + 5.6, sw.shape === 'circle' ? 3 : 1.8, 5);
+      polylines.push([...fp, fp[0]]);
+    }
+    return { polylines, bounds: { minX: sw.x - contentW / 2, maxX: sw.x + contentW / 2, minY, maxY } };
+  }
+  function getAllEngraving(plate, switches) {
+    const out = [];
+    if (plate.borderEnabled) {
+      const ins = Math.max(1.5, Math.min(plate.borderInset, Math.min(plate.width, plate.height) / 4));
+      const p = roundedRectPts(plate.width / 2, plate.height / 2, plate.width - ins * 2, plate.height - ins * 2, Math.max(1, plate.cornerRadius - ins * 0.5), 6);
+      out.push([...p, p[0]]);
+    }
+    if (plate.headerTitle && plate.headerTitle.trim()) {
+      const topY = plate.borderEnabled ? Math.max(5.5, plate.borderInset + 3.2) : 6.0;
+      textToPolylines(plate.headerTitle, plate.width / 2, topY, Math.max(2.2, plate.headerHeight), 0.3, plate.headerFont || 'block', Boolean(plate.headerBold)).polylines.forEach((p) => out.push(p));
+    }
+    switches.forEach((sw) => getSwitchEngraving(sw).polylines.forEach((p) => out.push(p)));
+    return out;
+  }
+  function polyToPath(pts, closed) {
+    if (!pts.length) return '';
+    return pts.map((p, i) => (i === 0 ? 'M' : 'L') + ' ' + r3(p.x) + ' ' + r3(p.y)).join(' ') + (closed ? ' Z' : '');
+  }
+
+  const state = {
+    view: '3d', unit: 'mm', snap: true, selectedId: null,
+    plate: {
+      name: 'Custom Helm Panel', width: 190, height: 126, thickness: 3.0, cornerRadius: 6,
+      materialId: 'black-acrylic', mountingPattern: '4-corner', mountingHoleDiameter: 4.5,
+      mountingInset: 7.5, mountingCountersink: true, borderEnabled: true, borderInset: 3.5,
+      headerTitle: '', headerHeight: 4.2, headerFont: 'block', headerBold: false,
+    },
+    switches: [
+      { id: 'sw-1', shape: 'rocker', presetId: 'carling-contura', x: 35, y: 36, width: 21.1, height: 36.8, cornerRadius: 0.8, diameter: 0, rotation: 0, label: 'NAV LTS', subLabel: '10A', labelFont: 'block', labelBold: false, labelHeight: 4.0, labelOffset: 4.5, letterSpacing: 0.25, showUnderline: false, showFrame: false, labelPosition: 'below' },
+      { id: 'sw-2', shape: 'rocker', presetId: 'carling-contura', x: 75, y: 36, width: 21.1, height: 36.8, cornerRadius: 0.8, diameter: 0, rotation: 0, label: 'ANCHOR', subLabel: '10A', labelFont: 'block', labelBold: false, labelHeight: 4.0, labelOffset: 4.5, letterSpacing: 0.25, showUnderline: false, showFrame: false, labelPosition: 'below' },
+      { id: 'sw-3', shape: 'rocker', presetId: 'carling-contura', x: 115, y: 36, width: 21.1, height: 36.8, cornerRadius: 0.8, diameter: 0, rotation: 0, label: 'BILGE', subLabel: 'AUTO/MAN', labelFont: 'block', labelBold: false, labelHeight: 4.0, labelOffset: 4.5, letterSpacing: 0.25, showUnderline: false, showFrame: false, labelPosition: 'below' },
+      { id: 'sw-4', shape: 'rocker', presetId: 'carling-contura', x: 155, y: 36, width: 21.1, height: 36.8, cornerRadius: 0.8, diameter: 0, rotation: 0, label: 'LIVEWELL', subLabel: '15A', labelFont: 'block', labelBold: false, labelHeight: 4.0, labelOffset: 4.5, letterSpacing: 0.25, showUnderline: false, showFrame: false, labelPosition: 'below' },
+      { id: 'sw-5', shape: 'circle', presetId: 'push-19', x: 55, y: 92, width: 0, height: 0, cornerRadius: 0, diameter: 19.2, rotation: 0, label: 'HORN', subLabel: '', labelFont: 'block', labelBold: false, labelHeight: 3.8, labelOffset: 4.5, letterSpacing: 0.25, showUnderline: false, showFrame: false, labelPosition: 'below' },
+      { id: 'sw-6', shape: 'circle', presetId: 'push-19', x: 95, y: 92, width: 0, height: 0, cornerRadius: 0, diameter: 19.2, rotation: 0, label: 'COURTESY', subLabel: '', labelFont: 'block', labelBold: false, labelHeight: 3.8, labelOffset: 4.5, letterSpacing: 0.25, showUnderline: false, showFrame: false, labelPosition: 'below' },
+      { id: 'sw-7', shape: 'circle', presetId: 'aux-28', x: 135, y: 92, width: 0, height: 0, cornerRadius: 0, diameter: 28.6, rotation: 0, label: '12V USB', subLabel: '', labelFont: 'block', labelBold: false, labelHeight: 3.8, labelOffset: 3.8, letterSpacing: 0.25, showUnderline: false, showFrame: false, labelPosition: 'below' },
+    ],
+    cam3d: { rotX: 0.62, rotZ: -0.45, zoom: 1.0 },
+    drag2d: null, orbit: null,
+  };
+  const MAX_HISTORY = 40;
+  let history = [], future = [];
+  function snapshot() { return JSON.stringify({ plate: state.plate, switches: state.switches }); }
+  function applySnapshot(snap) {
+    const parsed = JSON.parse(snap);
+    state.plate = parsed.plate;
+    state.switches = parsed.switches;
+    if (state.selectedId && !state.switches.some((s) => s.id === state.selectedId)) state.selectedId = null;
+  }
+  function pushHistory(prevSnap) {
+    const snap = prevSnap || snapshot();
+    if (history.length && history[history.length - 1] === snap) return;
+    history.push(snap);
+    if (history.length > MAX_HISTORY) history.shift();
+    future = [];
+  }
+  function undo() {
+    if (!history.length) return;
+    future.unshift(snapshot());
+    if (future.length > MAX_HISTORY) future.pop();
+    applySnapshot(history.pop());
+    renderAll();
+  }
+  function redo() {
+    if (!future.length) return;
+    history.push(snapshot());
+    if (history.length > MAX_HISTORY) history.shift();
+    applySnapshot(future.shift());
+    renderAll();
+  }
+  function getMat() { return MATERIALS.find((m) => m.id === state.plate.materialId) || MATERIALS[0]; }
+  function dispVal(mm) { return state.unit === 'in' ? Number((mm / MM_PER_IN).toFixed(3)) : Number(mm.toFixed(1)); }
+  function fromDisp(v) { return state.unit === 'in' ? v * MM_PER_IN : v; }
+
+  function polyArea(p) { let a = 0; for (let i = 0; i < p.length; i++) { const u = p[i], v = p[(i + 1) % p.length]; a += u.x * v.y - v.x * u.y; } return a / 2; }
+  function ensureCcw(p) { return polyArea(p) < 0 ? [...p].reverse() : [...p]; }
+  function ensureCw(p) { return polyArea(p) > 0 ? [...p].reverse() : [...p]; }
+  function ptInTri(p, a, b, c) { const cr = (o, u, v) => (u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x); return cr(a, b, p) >= -1e-6 && cr(b, c, p) >= -1e-6 && cr(c, a, p) >= -1e-6; }
+  function segInt(a, b, c, d) { const o = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x); return o(a, b, c) * o(a, b, d) < -1e-9 && o(c, d, a) * o(c, d, b) < -1e-9; }
+  function bridgeHole(outer, hole) {
+    let mx = 0; for (let i = 1; i < hole.length; i++) if (hole[i].x > hole[mx].x) mx = i;
+    const m = hole[mx]; let bestX = Infinity, bestE = -1, pPt = m;
+    for (let i = 0; i < outer.length; i++) {
+      const a = outer[i], b = outer[(i + 1) % outer.length];
+      if ((a.y <= m.y && b.y >= m.y) || (b.y <= m.y && a.y >= m.y)) {
+        if (Math.abs(a.y - b.y) < 1e-9) {
+          if (Math.max(a.x, b.x) >= m.x) { const hx = Math.max(m.x, Math.min(a.x, b.x)); if (hx < bestX) { bestX = hx; bestE = i; pPt = { x: hx, y: m.y }; } }
+          continue;
+        }
+        const t = (m.y - a.y) / (b.y - a.y), ix = a.x + t * (b.x - a.x);
+        if (ix >= m.x - 1e-6 && ix < bestX) { bestX = ix; bestE = i; pPt = { x: ix, y: m.y }; }
+      }
+    }
+    if (bestE === -1) return outer;
+    const ea = outer[bestE], eb = outer[(bestE + 1) % outer.length];
+    let ci = ea.x >= eb.x ? bestE : (bestE + 1) % outer.length, cand = outer[ci], minAng = Infinity;
+    for (let i = 0; i < outer.length; i++) {
+      const v = outer[i]; if (v.x < m.x - 1e-6 || i === ci) continue;
+      if (ptInTri(v, m, pPt, cand)) {
+        let blocked = false;
+        for (let j = 0; j < outer.length; j++) { const s1 = outer[j], s2 = outer[(j + 1) % outer.length]; if (s1 === v || s2 === v) continue; if (segInt(m, v, s1, s2)) { blocked = true; break; } }
+        const ang = Math.abs(Math.atan2(v.y - m.y, v.x - m.x));
+        if (!blocked && ang < minAng) { minAng = ang; ci = i; cand = v; }
+      }
+    }
+    const merged = [];
+    for (let i = 0; i <= ci; i++) merged.push(outer[i]);
+    for (let k = 0; k <= hole.length; k++) merged.push(hole[(mx + k) % hole.length]);
+    merged.push(outer[ci]);
+    for (let i = ci + 1; i < outer.length; i++) merged.push(outer[i]);
+    return merged;
+  }
+  function earClip(poly) {
+    const pts = [...poly], tris = []; let guard = pts.length * pts.length + 50;
+    while (pts.length > 3 && guard-- > 0) {
+      let ok = false;
+      for (let i = 0; i < pts.length; i++) {
+        const pr = pts[(i + pts.length - 1) % pts.length], cu = pts[i], nx = pts[(i + 1) % pts.length];
+        if ((cu.x - pr.x) * (nx.y - pr.y) - (cu.y - pr.y) * (nx.x - pr.x) <= 1e-7) continue;
+        let inside = false;
+        for (let j = 0; j < pts.length; j++) {
+          const p = pts[j]; if (p === pr || p === cu || p === nx) continue;
+          if ((Math.abs(p.x - pr.x) < 1e-6 && Math.abs(p.y - pr.y) < 1e-6) || (Math.abs(p.x - cu.x) < 1e-6 && Math.abs(p.y - cu.y) < 1e-6) || (Math.abs(p.x - nx.x) < 1e-6 && Math.abs(p.y - nx.y) < 1e-6)) continue;
+          if (ptInTri(p, pr, cu, nx)) { inside = true; break; }
+        }
+        if (!inside) { tris.push([pr, cu, nx]); pts.splice(i, 1); ok = true; break; }
+      }
+      if (!ok) break;
+    }
+    if (pts.length === 3) tris.push([pts[0], pts[1], pts[2]]);
+    return tris;
+  }
+  function generateObj(customer) {
+    const plate = state.plate, switches = state.switches;
+    const flipY = (arr) => arr.map((p) => ({ x: r3(p.x), y: r3(plate.height - p.y) }));
+    const outer = ensureCcw(flipY(roundedRectPts(plate.width / 2, plate.height / 2, plate.width, plate.height, plate.cornerRadius, 6)));
+    const holes = [];
+    switches.forEach((sw) => {
+      const pts = sw.shape === 'circle' ? circlePts(sw.x, sw.y, sw.diameter, 24) : (() => { const b = switchBounds(sw); return roundedRectPts(sw.x, sw.y, b.w, b.h, b.r, 4); })();
+      holes.push(ensureCw(flipY(pts)));
+    });
+    mountingHoles(plate).forEach((m) => holes.push(ensureCw(flipY(circlePts(m.x, m.y, plate.mountingHoleDiameter, 16)))));
+    const sorted = [...holes].sort((a, b) => Math.max(...b.map((p) => p.x)) - Math.max(...a.map((p) => p.x)));
+    let merged = outer; for (const h of sorted) merged = bridgeHole(merged, h);
+    const tris = earClip(merged), verts = [], faces = [];
+    const addV = (x, y, z) => { verts.push(`v ${r3(x)} ${r3(y)} ${r3(z)}`); return verts.length; };
+    const zT = r3(plate.thickness);
+    faces.push('o SwitchPanelPlate');
+    tris.forEach(([a, b, c]) => {
+      faces.push(`f ${addV(a.x, a.y, zT)} ${addV(b.x, b.y, zT)} ${addV(c.x, c.y, zT)}`);
+      faces.push(`f ${addV(a.x, a.y, 0)} ${addV(c.x, c.y, 0)} ${addV(b.x, b.y, 0)}`);
+    });
+    const addWalls = (loop) => {
+      const ti = loop.map((p) => addV(p.x, p.y, zT)), bi = loop.map((p) => addV(p.x, p.y, 0));
+      for (let i = 0; i < loop.length; i++) { const n = (i + 1) % loop.length; faces.push(`f ${bi[i]} ${bi[n]} ${ti[n]} ${ti[i]}`); }
+    };
+    addWalls(outer); holes.forEach(addWalls);
+    const eng = getAllEngraving(plate, switches);
+    if (eng.length) {
+      faces.push('o EngravedLabels');
+      const zE = r3(zT + 0.08), hw = 0.18;
+      eng.forEach((poly) => {
+        const fp = flipY(poly);
+        for (let i = 0; i < fp.length - 1; i++) {
+          const a = fp[i], b = fp[i + 1], dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+          if (len < 0.02) continue;
+          const nx = (-dy / len) * hw, ny = (dx / len) * hw;
+          faces.push(`f ${addV(a.x + nx, a.y + ny, zE)} ${addV(b.x + nx, b.y + ny, zE)} ${addV(b.x - nx, b.y - ny, zE)} ${addV(a.x - nx, a.y - ny, zE)}`);
+        }
+      });
+    }
+    const payload = { version: 1, plate, switches, customer };
+    return [
+      `# HelmMill 3D CAD Switch Panel Export (Wavefront OBJ, millimeters)`,
+      `# Panel: ${plate.name} (${r3(plate.width)} x ${r3(plate.height)} x ${r3(plate.thickness)} mm)`,
+      customer && customer.name ? `# Customer: ${customer.name}` : null,
+      customer && customer.boatModel ? `# Boat: ${customer.boatModel}` : null,
+      `# HELMMILL_DATA:${JSON.stringify(payload)}`,
+      '', ...verts, '', ...faces, ''
+    ].filter((l) => l !== null).join('\n');
+  }
+
+  const c3d = document.getElementById('canvas3d'), ctx3 = c3d.getContext('2d');
+  function projectPt(x, y, z, w, h, scale) {
+    const { rotX, rotZ } = state.cam3d;
+    const cx = x - state.plate.width / 2, cy = -(y - state.plate.height / 2), cz = z - state.plate.thickness / 2;
+    const cosZ = Math.cos(rotZ), sinZ = Math.sin(rotZ), rx = cx * cosZ - cy * sinZ, ry = cx * sinZ + cy * cosZ;
+    const cosX = Math.cos(rotX), sinX = Math.sin(rotX), py = ry * cosX - cz * sinX, pz = ry * sinX + cz * cosX;
+    const persp = 560 / (560 + pz * 0.45 + 160);
+    return { x: w / 2 + rx * scale * persp, y: h / 2 - py * scale * persp, z: pz };
+  }
+  function render3D() {
+    if (state.view !== '3d') return;
+    const rect = c3d.parentElement.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    if (c3d.width !== Math.round(rect.width * dpr) || c3d.height !== Math.round(rect.height * dpr)) {
+      c3d.width = Math.round(rect.width * dpr); c3d.height = Math.round(rect.height * dpr);
+    }
+    ctx3.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const W = rect.width, H = rect.height;
+    const bg = ctx3.createRadialGradient(W / 2, H * 0.44, 40, W / 2, H / 2, Math.max(W, H) * 0.72);
+    bg.addColorStop(0, '#f8fafc'); bg.addColorStop(1, '#dce4ee');
+    ctx3.fillStyle = bg; ctx3.fillRect(0, 0, W, H);
+    const scale = Math.min((W * 0.78) / Math.max(120, state.plate.width), (H * 0.72) / Math.max(80, state.plate.height)) * 1.15 * state.cam3d.zoom;
+    const mat = getMat(), thick = Math.max(1.2, state.plate.thickness * 1.6);
+    const outer = roundedRectPts(state.plate.width / 2, state.plate.height / 2, state.plate.width, state.plate.height, state.plate.cornerRadius, 8);
+    ctx3.save(); ctx3.beginPath();
+    outer.forEach((p, i) => { const q = projectPt(p.x, p.y, -thick * 1.8, W, H, scale); if (i === 0) ctx3.moveTo(q.x, q.y + 12); else ctx3.lineTo(q.x, q.y + 12); });
+    ctx3.closePath(); ctx3.fillStyle = 'rgba(15,23,42,0.14)'; ctx3.fill(); ctx3.restore();
+    const wallQuads = [];
+    for (let i = 0; i < outer.length; i++) {
+      const a = outer[i], b = outer[(i + 1) % outer.length];
+      const p1 = projectPt(a.x, a.y, thick, W, H, scale), p2 = projectPt(b.x, b.y, thick, W, H, scale);
+      const p3 = projectPt(b.x, b.y, 0, W, H, scale), p4 = projectPt(a.x, a.y, 0, W, H, scale);
+      wallQuads.push({ pts: [p1, p2, p3, p4], depth: (p1.z + p2.z + p3.z + p4.z) / 4, shade: 0.72 + 0.28 * Math.sin(Math.atan2(b.y - a.y, b.x - a.x) - state.cam3d.rotZ) });
+    }
+    wallQuads.sort((u, v) => v.depth - u.depth);
+    wallQuads.forEach((q) => {
+      ctx3.beginPath(); q.pts.forEach((pt, idx) => idx === 0 ? ctx3.moveTo(pt.x, pt.y) : ctx3.lineTo(pt.x, pt.y)); ctx3.closePath();
+      ctx3.fillStyle = mat.wall; ctx3.globalAlpha = 0.85; ctx3.fill();
+      ctx3.globalAlpha = 0.18 * (1 - q.shade); ctx3.fillStyle = '#000'; ctx3.fill();
+      ctx3.globalAlpha = 1; ctx3.strokeStyle = 'rgba(0,0,0,0.08)'; ctx3.lineWidth = 0.5; ctx3.stroke();
+    });
+    const holes = [];
+    state.switches.forEach((sw) => {
+      if (sw.shape === 'circle') holes.push({ pts: circlePts(sw.x, sw.y, sw.diameter, 36), selected: sw.id === state.selectedId });
+      else { const b = switchBounds(sw); holes.push({ pts: roundedRectPts(sw.x, sw.y, b.w, b.h, b.r, 6), selected: sw.id === state.selectedId }); }
+    });
+    mountingHoles(state.plate).forEach((m) => holes.push({ pts: circlePts(m.x, m.y, state.plate.mountingHoleDiameter, 20), mount: true }));
+    holes.forEach((h) => {
+      const quads = [];
+      for (let i = 0; i < h.pts.length; i++) {
+        const a = h.pts[i], b = h.pts[(i + 1) % h.pts.length];
+        const p1 = projectPt(a.x, a.y, thick, W, H, scale), p2 = projectPt(b.x, b.y, thick, W, H, scale);
+        const p3 = projectPt(b.x, b.y, 0, W, H, scale), p4 = projectPt(a.x, a.y, 0, W, H, scale);
+        quads.push({ pts: [p1, p2, p3, p4], z: (p1.z + p2.z + p3.z + p4.z) / 4 });
+      }
+      quads.sort((u, v) => v.z - u.z);
+      quads.forEach((q) => {
+        ctx3.beginPath(); q.pts.forEach((pt, i) => i === 0 ? ctx3.moveTo(pt.x, pt.y) : ctx3.lineTo(pt.x, pt.y)); ctx3.closePath();
+        ctx3.fillStyle = mat.wall; ctx3.globalAlpha = 0.65; ctx3.fill(); ctx3.globalAlpha = 1;
+      });
+    });
+    ctx3.beginPath();
+    outer.forEach((p, i) => { const q = projectPt(p.x, p.y, thick, W, H, scale); if (i === 0) ctx3.moveTo(q.x, q.y); else ctx3.lineTo(q.x, q.y); });
+    ctx3.closePath();
+    holes.forEach((h) => { h.pts.forEach((p, i) => { const q = projectPt(p.x, p.y, thick, W, H, scale); if (i === 0) ctx3.moveTo(q.x, q.y); else ctx3.lineTo(q.x, q.y); }); ctx3.closePath(); });
+    const tl = projectPt(0, 0, thick, W, H, scale), br = projectPt(state.plate.width, state.plate.height, thick, W, H, scale);
+    const topGrad = ctx3.createLinearGradient(tl.x, tl.y, br.x, br.y);
+    topGrad.addColorStop(0, mat.surface2); topGrad.addColorStop(1, mat.surface);
+    ctx3.fillStyle = topGrad; ctx3.fill('evenodd');
+    if (mat.id === 'teak-wood' || mat.id === 'brushed-brass' || mat.id === 'brushed-aluminum') {
+      ctx3.save();
+      ctx3.clip('evenodd');
+      const spacing = mat.id === 'teak-wood' ? 5.2 : 3.2;
+      ctx3.lineWidth = mat.id === 'teak-wood' ? 1.1 : 0.7;
+      for (let y = 2; y < state.plate.height; y += spacing) {
+        const a = projectPt(0, y, thick + 0.02, W, H, scale);
+        const b = projectPt(state.plate.width, y, thick + 0.02, W, H, scale);
+        ctx3.strokeStyle = mat.id === 'teak-wood'
+          ? (Math.floor(y) % 2 === 0 ? 'rgba(59,32,12,0.22)' : 'rgba(216,162,106,0.16)')
+          : 'rgba(255,255,255,0.13)';
+        ctx3.beginPath(); ctx3.moveTo(a.x, a.y); ctx3.lineTo(b.x, b.y); ctx3.stroke();
+      }
+      ctx3.restore();
+    }
+    ctx3.strokeStyle = mat.edge; ctx3.lineWidth = 1.2; ctx3.stroke();
+    holes.forEach((h) => {
+      ctx3.beginPath(); h.pts.forEach((p, i) => { const q = projectPt(p.x, p.y, thick, W, H, scale); if (i === 0) ctx3.moveTo(q.x, q.y); else ctx3.lineTo(q.x, q.y); }); ctx3.closePath();
+      ctx3.strokeStyle = h.selected ? '#0284c7' : mat.wall; ctx3.lineWidth = h.selected ? 2.2 : 1; ctx3.stroke();
+    });
+    ctx3.strokeStyle = mat.engrave; ctx3.lineWidth = Math.max(1.0, Math.min(2.2, scale * 0.42)); ctx3.lineCap = 'round'; ctx3.lineJoin = 'round';
+    getAllEngraving(state.plate, state.switches).forEach((poly) => {
+      ctx3.beginPath(); poly.forEach((p, i) => { const q = projectPt(p.x, p.y, thick + 0.08, W, H, scale); if (i === 0) ctx3.moveTo(q.x, q.y); else ctx3.lineTo(q.x, q.y); }); ctx3.stroke();
+    });
+  }
+
+  const svg2d = document.getElementById('canvas2d');
+  function get2DTransform() {
+    const rect = svg2d.parentElement.getBoundingClientRect();
+    const scale = Math.min((rect.width * 0.78) / Math.max(80, state.plate.width), (rect.height * 0.72) / Math.max(60, state.plate.height));
+    return { scale, ox: rect.width / 2 - (state.plate.width / 2) * scale, oy: rect.height / 2 - (state.plate.height / 2) * scale, w: rect.width, h: rect.height };
+  }
+  function render2D() {
+    if (state.view !== '2d') return;
+    const { scale, ox, oy, w, h } = get2DTransform(), mat = getMat(), inv = 1 / scale, gridLines = [];
+    for (let x = 0; x <= state.plate.width; x += 10) gridLines.push(`<line x1="${x}" y1="0" x2="${x}" y2="${state.plate.height}" stroke="rgba(148,163,184,0.16)" stroke-width="${0.7 * inv}" />`);
+    for (let y = 0; y <= state.plate.height; y += 10) gridLines.push(`<line x1="0" y1="${y}" x2="${state.plate.width}" y2="${y}" stroke="rgba(148,163,184,0.16)" stroke-width="${0.7 * inv}" />`);
+    const borderSvg = state.plate.borderEnabled ? (() => {
+      const ins = Math.max(1.5, Math.min(state.plate.borderInset, Math.min(state.plate.width, state.plate.height) / 4));
+      const pts = roundedRectPts(state.plate.width / 2, state.plate.height / 2, state.plate.width - ins * 2, state.plate.height - ins * 2, Math.max(1, state.plate.cornerRadius - ins * 0.5), 8);
+      return `<path d="${polyToPath(pts, true)}" fill="none" stroke="${mat.engrave}" stroke-opacity="0.72" stroke-width="0.4" pointer-events="none" />`;
+    })() : '';
+    const titleSvg = state.plate.headerTitle.trim()
+      ? textToPolylines(state.plate.headerTitle, state.plate.width / 2, state.plate.borderEnabled ? Math.max(5.5, state.plate.borderInset + 3.2) : 6.0, Math.max(2.2, state.plate.headerHeight), 0.3, state.plate.headerFont || 'block', Boolean(state.plate.headerBold))
+          .polylines.map((p) => `<path d="${polyToPath(p, false)}" fill="none" stroke="${mat.engrave}" stroke-width="${0.42 * (state.plate.headerBold ? 1.22 : 1)}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" />`).join('') : '';
+    const mountSvg = mountingHoles(state.plate).map((m) => `<circle cx="${m.x}" cy="${m.y}" r="${state.plate.mountingHoleDiameter / 2}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.4" pointer-events="none" />`).join('');
+    const switchesSvg = state.switches.map((sw) => {
+      const b = switchBounds(sw), eng = getSwitchEngraving(sw), sel = sw.id === state.selectedId;
+      const isSwBold = sw.labelBold !== undefined ? Boolean(sw.labelBold) : Boolean(state.plate.headerBold);
+      const hitX = Math.min(sw.x - b.w / 2, eng.bounds.minX) - 2.5, hitY = Math.min(sw.y - b.h / 2, eng.bounds.minY) - 2.5;
+      const hitW = Math.max(sw.x + b.w / 2, eng.bounds.maxX) + 2.5 - hitX, hitH = Math.max(sw.y + b.h / 2, eng.bounds.maxY) + 2.5 - hitY;
+      const hole = sw.shape === 'circle'
+        ? `<circle cx="${sw.x}" cy="${sw.y}" r="${sw.diameter / 2}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.45" />`
+        : `<rect x="${sw.x - b.w / 2}" y="${sw.y - b.h / 2}" width="${b.w}" height="${b.h}" rx="${b.r}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.45" />`;
+      const engPaths = eng.polylines.map((p) => `<path d="${polyToPath(p, false)}" fill="none" stroke="${mat.engrave}" stroke-width="${0.42 * (isSwBold ? 1.22 : 1)}" stroke-linecap="round" stroke-linejoin="round" />`).join('');
+      return `<g data-sw="${sw.id}" style="cursor:move;"><rect x="${hitX}" y="${hitY}" width="${hitW}" height="${hitH}" fill="${sel ? 'rgba(2,132,199,0.09)' : 'transparent'}" stroke="${sel ? '#0284c7' : 'none'}" stroke-width="${1.3 * inv}" rx="1.4" />${hole}<g pointer-events="none">${engPaths}</g></g>`;
+    }).join('');
+    const defs2d = `<defs><pattern id="teak-tex" width="48" height="10" patternUnits="userSpaceOnUse"><path d="M0 2 Q12 1.2 24 2 T48 2" fill="none" stroke="#3b200c" stroke-opacity="0.22" stroke-width="0.7" /><path d="M0 5 Q16 5.9 32 5 T48 5" fill="none" stroke="#d8a26a" stroke-opacity="0.18" stroke-width="0.6" /><path d="M0 8 Q14 7.3 28 8 T48 8" fill="none" stroke="#3b200c" stroke-opacity="0.18" stroke-width="0.55" /></pattern><pattern id="brushed-tex" width="24" height="4" patternUnits="userSpaceOnUse"><line x1="0" y1="1" x2="24" y2="1" stroke="#fff" stroke-opacity="0.16" stroke-width="0.5" /><line x1="0" y1="3" x2="24" y2="3" stroke="#000" stroke-opacity="0.06" stroke-width="0.5" /></pattern></defs>`;
+    const texOverlay = mat.id === 'teak-wood'
+      ? `<rect x="0" y="0" width="${state.plate.width}" height="${state.plate.height}" rx="${state.plate.cornerRadius}" fill="url(#teak-tex)" pointer-events="none" />`
+      : (mat.id === 'brushed-brass' || mat.id === 'brushed-aluminum' || mat.id === 'black-anodized')
+        ? `<rect x="0" y="0" width="${state.plate.width}" height="${state.plate.height}" rx="${state.plate.cornerRadius}" fill="url(#brushed-tex)" pointer-events="none" />`
+        : '';
+    svg2d.innerHTML = `${defs2d}<rect width="${w}" height="${h}" fill="#e9eef3" /><g transform="translate(${ox}, ${oy}) scale(${scale})"><rect x="0" y="0" width="${state.plate.width}" height="${state.plate.height}" rx="${state.plate.cornerRadius}" fill="${mat.surface}" stroke="${mat.edge}" stroke-width="${1.1 * inv}" />${texOverlay}${gridLines.join('')}${borderSvg}${titleSvg}${mountSvg}${switchesSvg}<text x="${state.plate.width / 2}" y="${-8 * inv}" text-anchor="middle" font-family="ui-monospace, monospace" font-size="${11 * inv}" fill="#334155">${dispVal(state.plate.width)} ${state.unit}</text><text x="${state.plate.width + 14 * inv}" y="${state.plate.height / 2}" text-anchor="middle" font-family="ui-monospace, monospace" font-size="${11 * inv}" fill="#334155" transform="rotate(90, ${state.plate.width + 14 * inv}, ${state.plate.height / 2})">${dispVal(state.plate.height)} ${state.unit}</text></g>`;
+  }
+
+  function renderControls() {
+    document.getElementById('tab3d').classList.toggle('active', state.view === '3d');
+    document.getElementById('tab2d').classList.toggle('active', state.view === '2d');
+    c3d.classList.toggle('hidden', state.view !== '3d');
+    svg2d.classList.toggle('hidden', state.view !== '2d');
+    document.getElementById('statusBar').textContent = state.view === '3d'
+      ? `${dispVal(state.plate.width)} × ${dispVal(state.plate.height)} × ${dispVal(state.plate.thickness)} ${state.unit} · Drag to orbit 3D · Scroll to zoom`
+      : `${dispVal(state.plate.width)} × ${dispVal(state.plate.height)} ${state.unit} · Drag switches to reposition`;
+    document.querySelectorAll('[data-unit]').forEach((b) => b.classList.toggle('active', b.dataset.unit === state.unit));
+    const isIn = state.unit === 'in';
+    const coarseStep = isIn ? 0.05 : 1;
+    const medStep = isIn ? 0.02 : 0.5;
+    const fineStep = isIn ? 0.01 : 0.1;
+    document.getElementById('lblW').textContent = `Width (${state.unit})`;
+    document.getElementById('lblH').textContent = `Height (${state.unit})`;
+    document.getElementById('lblT').textContent = `Thickness (${state.unit})`;
+    document.getElementById('lblR').textContent = `Corner R (${state.unit})`;
+    document.getElementById('lblMountDia').textContent = `Hole Ø (${state.unit})`;
+    document.getElementById('lblMountInset').textContent = `Edge Inset (${state.unit})`;
+    document.getElementById('plateName').value = state.plate.name;
+    const pW = document.getElementById('plateW'), pH = document.getElementById('plateH'), pT = document.getElementById('plateT'), pR = document.getElementById('plateR');
+    pW.step = coarseStep; pW.value = dispVal(state.plate.width);
+    pH.step = coarseStep; pH.value = dispVal(state.plate.height);
+    pT.step = fineStep; pT.value = dispVal(state.plate.thickness);
+    pR.step = medStep; pR.value = dispVal(state.plate.cornerRadius);
+    document.getElementById('borderEnabled').checked = state.plate.borderEnabled;
+    document.getElementById('undoBtn').disabled = history.length === 0;
+    document.getElementById('redoBtn').disabled = future.length === 0;
+    document.getElementById('headerTitle').value = state.plate.headerTitle;
+    const baseFont = state.plate.headerFont || 'block';
+    const hasMixedFont = state.switches.some((s) => (s.labelFont || baseFont) !== baseFont);
+    const gf = document.getElementById('globalFont');
+    gf.innerHTML = (hasMixedFont ? `<option value="mixed" disabled>Mixed (per switch)</option>` : '') + ENGRAVING_FONTS.map((f) => `<option value="${f.id}">${f.name}</option>`).join('');
+    gf.value = hasMixedFont ? 'mixed' : baseFont;
+    const baseBold = Boolean(state.plate.headerBold);
+    const hasMixedBold = state.switches.some((s) => Boolean(s.labelBold !== undefined ? s.labelBold : baseBold) !== baseBold);
+    const gb = document.getElementById('globalBold');
+    gb.classList.toggle('on', baseBold);
+    gb.setAttribute('aria-checked', String(baseBold));
+    document.getElementById('globalBoldMixed').classList.toggle('hidden', !hasMixedBold);
+    const mDia = document.getElementById('mountDia'), mIns = document.getElementById('mountInset');
+    mDia.step = fineStep; mDia.value = dispVal(state.plate.mountingHoleDiameter);
+    mIns.step = medStep; mIns.value = dispVal(state.plate.mountingInset);
+    document.getElementById('mountDims').classList.toggle('hidden', state.plate.mountingPattern === 'none');
+    document.querySelectorAll('[data-mount]').forEach((b) => b.classList.toggle('active', b.dataset.mount === state.plate.mountingPattern));
+    const snapBtn = document.getElementById('snapToggleBtn');
+    snapBtn.classList.toggle('active', state.snap);
+    snapBtn.textContent = state.snap ? `Snap: ${dispVal(1)} ${state.unit}` : 'Snap: Off';
+    const warn = document.getElementById('sizeWarn');
+    if (state.plate.width > MAX_BED || state.plate.height > MAX_BED) {
+      warn.textContent = `Note: Panels larger than ${dispVal(MAX_BED)} × ${dispVal(MAX_BED)} ${state.unit} may need special machining setup.`;
+      warn.classList.remove('hidden');
+    } else warn.classList.add('hidden');
+    document.getElementById('matName').textContent = getMat().short;
+    document.getElementById('materialGrid').innerHTML = MATERIALS.map((m) => `<button type="button" class="mat-btn ${m.id === state.plate.materialId ? 'active' : ''}" data-mat="${m.id}"><span class="mat-swatch" style="background:linear-gradient(135deg,${m.surface},${m.surface2});"></span><span class="mat-label">${m.short}</span></button>`).join('');
+    document.querySelectorAll('[data-mat]').forEach((b) => b.onclick = () => { if (state.plate.materialId === b.dataset.mat) return; pushHistory(); state.plate.materialId = b.dataset.mat; renderAll(); });
+    document.getElementById('swCount').textContent = state.switches.length;
+    document.getElementById('cutoutList').innerHTML = state.switches.map((sw) => `<li class="cutout-item ${sw.id === state.selectedId ? 'active' : ''}" data-sel="${sw.id}"><div style="min-width:0;"><div class="cutout-name">${(sw.label || '(Unlabeled)').replace(/</g, '&lt;')}</div><div class="cutout-coords">${sw.shape === 'circle' ? 'Ø ' + dispVal(sw.diameter) : dispVal(sw.width) + '×' + dispVal(sw.height)} · X ${dispVal(sw.x)} Y ${dispVal(sw.y)}</div></div><button type="button" class="icon-del" data-del="${sw.id}" title="Delete">&times;</button></li>`).join('');
+    document.querySelectorAll('[data-sel]').forEach((el) => el.onclick = () => { state.selectedId = el.dataset.sel; renderAll(); });
+    document.querySelectorAll('[data-del]').forEach((el) => el.onclick = (e) => { e.stopPropagation(); pushHistory(); const id = el.dataset.del; state.switches = state.switches.filter((s) => s.id !== id); if (state.selectedId === id) state.selectedId = null; renderAll(); });
+    renderInspector();
+  }
+
+  function renderInspector() {
+    const host = document.getElementById('rightInspector');
+    const sw = state.switches.find((s) => s.id === state.selectedId);
+    if (!sw) {
+      host.innerHTML = `<div class="section"><h2 class="section-title" style="margin-bottom:6px;">Customize Your Panel</h2><p style="font-size:12px;color:#475569;line-height:1.5;margin:0;">Select any switch hole from the list or in <strong>2D Layout</strong> to change its size, shape, position, and engraved function wording.</p></div><div class="section"><h2 class="section-title" style="margin-bottom:8px;">Panel Summary</h2><div class="grid-2" style="gap:10px;"><div><div class="hint">Size</div><div class="mono" style="font-size:13px;font-weight:600;">${dispVal(state.plate.width)} × ${dispVal(state.plate.height)} ${state.unit}</div></div><div><div class="hint">Thickness</div><div class="mono" style="font-size:13px;font-weight:600;">${dispVal(state.plate.thickness)} ${state.unit}</div></div><div><div class="hint">Switches</div><div class="mono" style="font-size:13px;font-weight:600;">${state.switches.length} holes</div></div><div><div class="hint">Mounting</div><div style="font-size:13px;font-weight:600;">${state.plate.mountingPattern === 'none' ? 'None' : state.plate.mountingPattern}</div></div></div></div><div class="section"><h2 class="section-title" style="margin-bottom:6px;">How Ordering Works</h2><p style="font-size:12px;color:#475569;line-height:1.55;margin:0;">1. Add your rocker and circular switches.<br/>2. Type the engraved wording below each hole.<br/>3. Inspect in <strong>3D Preview</strong>.<br/>4. Click <strong>Export 3D CAD (.obj)</strong> and send the downloaded file with your order.</p></div>`;
+      return;
+    }
+    const presets = PRESETS.filter((p) => p.shape === sw.shape);
+    const swFont = sw.labelFont || state.plate.headerFont || 'block';
+    const swBold = sw.labelBold !== undefined ? Boolean(sw.labelBold) : Boolean(state.plate.headerBold);
+    const isIn = state.unit === 'in';
+    const medStep = isIn ? 0.02 : 0.5;
+    const fineStep = isIn ? 0.01 : 0.1;
+    host.innerHTML = `<div class="section" style="display:flex;align-items:center;justify-content:space-between;"><div><div class="section-title">${sw.shape === 'rocker' ? 'Rocker Switch' : 'Circular Switch'}</div><div class="hint mono">${sw.shape === 'circle' ? 'Ø ' + dispVal(sw.diameter) : dispVal(sw.width) + ' × ' + dispVal(sw.height)} ${state.unit}</div></div><div style="display:flex;gap:4px;"><button class="btn-secondary" id="dupSwBtn" type="button" style="padding:4px 8px;">Copy</button><button class="btn-secondary btn-danger" id="delSwBtn" type="button" style="padding:4px 8px;">Delete</button></div></div><div class="section" style="display:flex;flex-direction:column;gap:8px;"><div class="seg-group"><button class="seg-btn ${sw.shape === 'rocker' ? 'active' : ''}" data-shape="rocker" type="button">Rectangular</button><button class="seg-btn ${sw.shape === 'circle' ? 'active' : ''}" data-shape="circle" type="button">Circular</button></div><div><label class="field">Switch Size Preset</label><select id="swPreset">${presets.map((p) => `<option value="${p.id}" ${p.id === sw.presetId ? 'selected' : ''}>${p.name}</option>`).join('')}</select></div><div class="grid-2"><div><label class="field">Center X (${state.unit})</label><input type="number" step="${medStep}" id="swX" value="${dispVal(sw.x)}" /></div><div><label class="field">Center Y (${state.unit})</label><input type="number" step="${medStep}" id="swY" value="${dispVal(sw.y)}" /></div></div>${sw.shape === 'rocker' ? `<div class="grid-3"><div><label class="field">W (${state.unit})</label><input type="number" step="${fineStep}" id="swW" value="${dispVal(sw.width)}" /></div><div><label class="field">H (${state.unit})</label><input type="number" step="${fineStep}" id="swH" value="${dispVal(sw.height)}" /></div><div><label class="field">R (${state.unit})</label><input type="number" step="${fineStep}" id="swR" value="${dispVal(sw.cornerRadius)}" /></div></div><button class="btn-secondary" id="rotSwBtn" type="button">Rotate 90° (${sw.rotation === 0 ? 'Vertical' : 'Horizontal'})</button>` : `<div><label class="field">Hole Diameter (${state.unit})</label><input type="number" step="${fineStep}" id="swDia" value="${dispVal(sw.diameter)}" /></div>`}</div><div class="section" style="display:flex;flex-direction:column;gap:8px;"><div class="section-title">Engraved Label</div><div><label class="field">Function Text</label><input type="text" id="swLabel" class="mono" style="text-transform:uppercase;" value="${(sw.label || '').replace(/"/g, '&quot;')}" placeholder="e.g. NAV LTS" /></div><div><label class="field">Sub-Label (Optional)</label><input type="text" id="swSub" class="mono" style="text-transform:uppercase;" value="${(sw.subLabel || '').replace(/"/g, '&quot;')}" placeholder="e.g. 15A" /></div><div><label class="field" for="swFont">Text Font</label><select id="swFont">${ENGRAVING_FONTS.map((f) => `<option value="${f.id}" ${f.id === swFont ? 'selected' : ''}>${f.name}</option>`).join('')}</select></div><div class="check-row"><span>Bold text</span><button type="button" role="switch" aria-checked="${swBold}" aria-label="Bold text" class="toggle-switch ${swBold ? 'on' : ''}" id="swBold"></button></div><div class="seg-group"><button class="seg-btn ${sw.labelPosition !== 'above' ? 'active' : ''}" data-lpos="below" type="button">Below Hole</button><button class="seg-btn ${sw.labelPosition === 'above' ? 'active' : ''}" data-lpos="above" type="button">Above Hole</button></div><div class="grid-2"><div><label class="field">Text Size (${state.unit})</label><input type="number" step="${fineStep}" id="swLH" value="${dispVal(sw.labelHeight)}" /></div><div><label class="field">Gap (${state.unit})</label><input type="number" step="${fineStep}" id="swLO" value="${dispVal(sw.labelOffset)}" /></div></div><label class="check-row"><span>Divider rule under hole</span><input type="checkbox" id="swUnder" ${sw.showUnderline ? 'checked' : ''} /></label><label class="check-row"><span>Outline frame</span><input type="checkbox" id="swFrame" ${sw.showFrame ? 'checked' : ''} /></label><button class="btn-secondary" id="matchLabelAllBtn" type="button" style="font-size:11px;padding:6px 8px;">Match font, bold, size &amp; gap across all</button><div><div class="hint">Quick Marine Functions</div><div class="quick-labels">${MARINE_LABELS.map((l) => `<button type="button" class="chip-btn ${sw.label.toUpperCase() === l ? 'active' : ''}" data-ql="${l}">${l}</button>`).join('')}</div></div></div>`;
+    document.getElementById('dupSwBtn').onclick = () => { pushHistory(); const copy = { ...sw, id: 'sw-' + Date.now(), x: Math.min(state.plate.width - 15, r3(sw.x + 28)) }; state.switches.push(copy); state.selectedId = copy.id; renderAll(); };
+    document.getElementById('delSwBtn').onclick = () => { pushHistory(); state.switches = state.switches.filter((s) => s.id !== sw.id); state.selectedId = null; renderAll(); };
+    host.querySelectorAll('[data-shape]').forEach((b) => b.onclick = () => { if (sw.shape === b.dataset.shape) return; pushHistory(); const p = PRESETS.find((x) => x.shape === b.dataset.shape); sw.shape = p.shape; sw.presetId = p.id; if (p.shape === 'rocker') { sw.width = p.width; sw.height = p.height; sw.cornerRadius = p.cornerRadius; } else sw.diameter = p.diameter; renderAll(); });
+    document.getElementById('swPreset').onchange = (e) => { const p = PRESETS.find((x) => x.id === e.target.value); if (!p) return; pushHistory(); sw.presetId = p.id; if (p.shape === 'rocker') { sw.width = p.width; sw.height = p.height; sw.cornerRadius = p.cornerRadius; } else sw.diameter = p.diameter; renderAll(); };
+    document.getElementById('swX').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.x = Math.max(0, Math.min(state.plate.width, r3(fromDisp(v)))); } renderAll(); };
+    document.getElementById('swY').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.y = Math.max(0, Math.min(state.plate.height, r3(fromDisp(v)))); } renderAll(); };
+    if (sw.shape === 'rocker') {
+      document.getElementById('swW').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.width = Math.max(4, Math.min(150, fromDisp(v))); } renderAll(); };
+      document.getElementById('swH').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.height = Math.max(4, Math.min(150, fromDisp(v))); } renderAll(); };
+      document.getElementById('swR').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.cornerRadius = Math.max(0, Math.min(20, fromDisp(v))); } renderAll(); };
+      document.getElementById('rotSwBtn').onclick = () => { pushHistory(); sw.rotation = sw.rotation === 0 ? 90 : 0; renderAll(); };
+    } else {
+      document.getElementById('swDia').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.diameter = Math.max(4, Math.min(120, fromDisp(v))); } renderAll(); };
+    }
+    let labelSnap = null;
+    document.getElementById('swLabel').onfocus = () => { labelSnap = snapshot(); };
+    document.getElementById('swLabel').oninput = (e) => { sw.label = e.target.value; render3D(); render2D(); };
+    document.getElementById('swLabel').onchange = () => { if (labelSnap && labelSnap !== snapshot()) pushHistory(labelSnap); labelSnap = null; renderAll(); };
+    let subSnap = null;
+    document.getElementById('swSub').onfocus = () => { subSnap = snapshot(); };
+    document.getElementById('swSub').oninput = (e) => { sw.subLabel = e.target.value; render3D(); render2D(); };
+    document.getElementById('swSub').onchange = () => { if (subSnap && subSnap !== snapshot()) pushHistory(subSnap); subSnap = null; renderAll(); };
+    document.getElementById('swFont').onchange = (e) => { pushHistory(); sw.labelFont = e.target.value; renderAll(); };
+    document.getElementById('swBold').onclick = () => { pushHistory(); sw.labelBold = !swBold; renderAll(); };
+    host.querySelectorAll('[data-lpos]').forEach((b) => b.onclick = () => { if (sw.labelPosition === b.dataset.lpos) return; pushHistory(); sw.labelPosition = b.dataset.lpos; renderAll(); });
+    document.getElementById('swLH').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.labelHeight = Math.max(2, Math.min(12, fromDisp(v))); } renderAll(); };
+    document.getElementById('swLO').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.labelOffset = Math.max(1.5, Math.min(25, fromDisp(v))); } renderAll(); };
+    document.getElementById('swUnder').onchange = (e) => { pushHistory(); sw.showUnderline = e.target.checked; renderAll(); };
+    document.getElementById('swFrame').onchange = (e) => { pushHistory(); sw.showFrame = e.target.checked; renderAll(); };
+    document.getElementById('matchLabelAllBtn').onclick = () => { pushHistory(); const f = sw.labelFont || state.plate.headerFont || 'block'; state.plate.headerFont = f; state.plate.headerBold = swBold; state.switches.forEach((s) => { s.labelFont = f; s.labelBold = swBold; s.labelHeight = sw.labelHeight; s.labelOffset = sw.labelOffset; }); renderAll(); };
+    host.querySelectorAll('[data-ql]').forEach((b) => b.onclick = () => { if (sw.label === b.dataset.ql) return; pushHistory(); sw.label = b.dataset.ql; renderAll(); });
+  }
+
+  function renderAll() { renderControls(); render3D(); render2D(); }
+  document.getElementById('undoBtn').onclick = undo;
+  document.getElementById('redoBtn').onclick = redo;
+  document.getElementById('tab3d').onclick = () => { state.view = '3d'; renderAll(); };
+  document.getElementById('tab2d').onclick = () => { state.view = '2d'; renderAll(); };
+  document.querySelectorAll('[data-unit]').forEach((b) => b.onclick = () => { state.unit = b.dataset.unit; renderAll(); });
+  let nameSnap = null;
+  document.getElementById('plateName').onfocus = () => { nameSnap = snapshot(); };
+  document.getElementById('plateName').onchange = (e) => { if (nameSnap && nameSnap !== snapshot()) pushHistory(nameSnap); state.plate.name = e.target.value; nameSnap = null; renderControls(); };
+  document.getElementById('plateW').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.width = Math.max(40, Math.min(350, fromDisp(v))); } renderAll(); };
+  document.getElementById('plateH').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.height = Math.max(30, Math.min(350, fromDisp(v))); } renderAll(); };
+  document.getElementById('plateT').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.thickness = Math.max(1, Math.min(20, fromDisp(v))); } renderAll(); };
+  document.getElementById('plateR').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.cornerRadius = Math.max(0, Math.min(40, fromDisp(v))); } renderAll(); };
+  document.getElementById('borderEnabled').onchange = (e) => { pushHistory(); state.plate.borderEnabled = e.target.checked; renderAll(); };
+  let titleSnap = null;
+  document.getElementById('headerTitle').onfocus = () => { titleSnap = snapshot(); };
+  document.getElementById('headerTitle').oninput = (e) => { state.plate.headerTitle = e.target.value; render3D(); render2D(); };
+  document.getElementById('headerTitle').onchange = () => { if (titleSnap && titleSnap !== snapshot()) pushHistory(titleSnap); titleSnap = null; renderControls(); };
+  document.getElementById('globalFont').onchange = (e) => { const f = e.target.value; if (f === 'mixed') return; pushHistory(); state.plate.headerFont = f; state.switches.forEach((s) => { s.labelFont = f; }); renderAll(); };
+  document.getElementById('globalBold').onclick = () => { pushHistory(); const next = !Boolean(state.plate.headerBold); state.plate.headerBold = next; state.switches.forEach((s) => { s.labelBold = next; }); renderAll(); };
+  document.querySelectorAll('[data-mount]').forEach((b) => b.onclick = () => { if (state.plate.mountingPattern === b.dataset.mount) return; pushHistory(); state.plate.mountingPattern = b.dataset.mount; renderAll(); });
+  document.getElementById('mountDia').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.mountingHoleDiameter = Math.max(2, Math.min(12, fromDisp(v))); } renderAll(); };
+  document.getElementById('mountInset').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.mountingInset = Math.max(3, Math.min(40, fromDisp(v))); } renderAll(); };
+  document.getElementById('deselectBtn').onclick = () => { state.selectedId = null; renderAll(); };
+  function addSwitch(shape) {
+    pushHistory();
+    const p = PRESETS.find((x) => x.id === (shape === 'rocker' ? 'carling-contura' : 'push-19')), idx = state.switches.length;
+    const sw = { id: 'sw-' + Date.now() + '-' + idx, shape, presetId: p.id, x: r3(Math.min(state.plate.width - 20, Math.max(20, state.plate.width / 2 + ((idx % 3) - 1) * 14))), y: r3(Math.min(state.plate.height - 22, Math.max(22, state.plate.height / 2))), width: p.width, height: p.height, cornerRadius: p.cornerRadius, diameter: p.diameter, rotation: 0, label: shape === 'rocker' ? `ACC ${idx + 1}` : `BTN ${idx + 1}`, subLabel: '', labelFont: state.plate.headerFont || 'block', labelBold: Boolean(state.plate.headerBold), labelHeight: 4.0, labelOffset: shape === 'rocker' ? 4.5 : 4.2, letterSpacing: 0.25, showUnderline: false, showFrame: false, labelPosition: 'below' };
+    state.switches.push(sw); state.selectedId = sw.id; renderAll();
+  }
+  document.getElementById('addRockerBtn').onclick = () => addSwitch('rocker');
+  document.getElementById('addCircleBtn').onclick = () => addSwitch('circle');
+  document.getElementById('snapToggleBtn').onclick = () => { state.snap = !state.snap; renderControls(); };
+  document.getElementById('distributeBtn').onclick = () => { if (state.switches.length < 3) return; pushHistory(); const sorted = [...state.switches].sort((a, b) => a.x - b.x); const minX = sorted[0].x, maxX = sorted[sorted.length - 1].x, step = (maxX - minX) / (sorted.length - 1); sorted.forEach((s, i) => { s.x = r3(minX + step * i); }); renderAll(); };
+  document.getElementById('alignYBtn').onclick = () => { if (!state.switches.length) return; pushHistory(); state.switches.forEach((s) => { s.y = r3(state.plate.height / 2); }); renderAll(); };
+  document.getElementById('centerGroupBtn').onclick = () => { if (!state.switches.length) return; pushHistory(); const minX = Math.min(...state.switches.map((s) => s.x)), maxX = Math.max(...state.switches.map((s) => s.x)), shift = state.plate.width / 2 - (minX + maxX) / 2; state.switches.forEach((s) => { s.x = r3(s.x + shift); }); renderAll(); };
+  document.getElementById('resetViewBtn').onclick = () => { state.cam3d = { rotX: 0.62, rotZ: -0.45, zoom: 1.0 }; render3D(); };
+  c3d.addEventListener('pointerdown', (e) => { state.orbit = { x: e.clientX, y: e.clientY, rx: state.cam3d.rotX, rz: state.cam3d.rotZ }; c3d.setPointerCapture(e.pointerId); });
+  c3d.addEventListener('pointermove', (e) => { if (!state.orbit) return; state.cam3d.rotZ = state.orbit.rz + (e.clientX - state.orbit.x) * 0.008; state.cam3d.rotX = Math.max(-0.2, Math.min(1.52, state.orbit.rx + (e.clientY - state.orbit.y) * 0.008)); render3D(); });
+  c3d.addEventListener('pointerup', () => { state.orbit = null; });
+  c3d.addEventListener('wheel', (e) => { e.preventDefault(); state.cam3d.zoom = Math.max(0.55, Math.min(2.6, state.cam3d.zoom * (e.deltaY < 0 ? 1.1 : 0.91))); render3D(); }, { passive: false });
+  svg2d.addEventListener('pointerdown', (e) => { const g = e.target.closest('[data-sw]'); if (!g) { state.selectedId = null; renderAll(); return; } const id = g.dataset.sw, sw = state.switches.find((s) => s.id === id); if (!sw) return; state.selectedId = id; state.drag2d = { id, startX: e.clientX, startY: e.clientY, origX: sw.x, origY: sw.y, snap: snapshot(), moved: false }; svg2d.setPointerCapture(e.pointerId); renderAll(); });
+  svg2d.addEventListener('pointermove', (e) => { if (!state.drag2d) return; const sw = state.switches.find((s) => s.id === state.drag2d.id); if (!sw) return; const { scale } = get2DTransform(); let nx = state.drag2d.origX + (e.clientX - state.drag2d.startX) / scale, ny = state.drag2d.origY + (e.clientY - state.drag2d.startY) / scale; if (state.snap) { nx = Math.round(nx); ny = Math.round(ny); } nx = Math.max(0, Math.min(state.plate.width, r3(nx))); ny = Math.max(0, Math.min(state.plate.height, r3(ny))); if (nx !== sw.x || ny !== sw.y) state.drag2d.moved = true; sw.x = nx; sw.y = ny; render2D(); });
+  svg2d.addEventListener('pointerup', () => { if (state.drag2d) { if (state.drag2d.moved) pushHistory(state.drag2d.snap); state.drag2d = null; renderAll(); } });
+  const modal = document.getElementById('exportModal');
+  document.getElementById('openExportBtn').onclick = () => { document.getElementById('exportSubtitle').textContent = `${state.plate.name} · ${dispVal(state.plate.width)} × ${dispVal(state.plate.height)} × ${dispVal(state.plate.thickness)} ${state.unit}`; modal.classList.remove('hidden'); };
+  document.getElementById('closeExportBtn').onclick = () => modal.classList.add('hidden');
+  document.getElementById('cancelExportBtn').onclick = () => modal.classList.add('hidden');
+  modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
+  let noticeTimer = null;
+  function flashStatus(msg) {
+    const bar = document.getElementById('statusBar');
+    bar.textContent = msg;
+    if (noticeTimer) clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { renderControls(); }, 3000);
+  }
+  function getCustomerFields() {
+    return {
+      name: document.getElementById('custName').value.trim(),
+      email: document.getElementById('custEmail').value.trim(),
+      boatModel: document.getElementById('custBoat').value.trim(),
+      notes: document.getElementById('custNotes').value.trim(),
+    };
+  }
+  function setCustomerFields(cust) {
+    if (!cust) return;
+    if (typeof cust.name === 'string') document.getElementById('custName').value = cust.name;
+    if (typeof cust.email === 'string') document.getElementById('custEmail').value = cust.email;
+    if (typeof cust.boatModel === 'string') document.getElementById('custBoat').value = cust.boatModel;
+    if (typeof cust.notes === 'string') document.getElementById('custNotes').value = cust.notes;
+  }
+  function savePanelFile() {
+    const slug = state.plate.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'switch-panel';
+    const filename = `${slug}.panel.json`;
+    const payload = {
+      id: 'cust-' + Date.now(),
+      updatedAt: new Date().toISOString(),
+      plate: state.plate,
+      switches: state.switches,
+      customer: getCustomerFields(),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = filename; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    flashStatus(`Saved ${filename}`);
+  }
+  function parsePanelFile(filename, raw) {
+    const text = String(raw || '').trim();
+    const prefix = '# HELMMILL_DATA:';
+    if (filename.toLowerCase().endsWith('.obj') || text.includes(prefix)) {
+      const line = String(raw || '').split(/\r?\n/).find((l) => l.startsWith(prefix));
+      if (!line) return null;
+      try {
+        const parsed = JSON.parse(line.slice(prefix.length).trim());
+        return parsed && parsed.plate && Array.isArray(parsed.switches) ? parsed : null;
+      } catch { return null; }
+    }
+    try {
+      const parsed = JSON.parse(text);
+      return parsed && parsed.plate && Array.isArray(parsed.switches) ? parsed : null;
+    } catch { return null; }
+  }
+  const openFileInput = document.getElementById('openFileInput');
+  document.getElementById('saveFileBtn').onclick = savePanelFile;
+  document.getElementById('openFileBtn').onclick = () => openFileInput.click();
+  openFileInput.onchange = (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = parsePanelFile(file.name, reader.result);
+      if (!parsed) {
+        flashStatus('Could not open file. Choose a saved .json or HelmMill .obj file.');
+        return;
+      }
+      pushHistory();
+      state.plate = { ...state.plate, ...parsed.plate };
+      state.switches = parsed.switches;
+      state.selectedId = null;
+      setCustomerFields(parsed.customer);
+      renderAll();
+      flashStatus(`Opened ${file.name}`);
+    };
+    reader.onerror = () => flashStatus('Failed to read the selected file.');
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+  document.getElementById('downloadObjBtn').onclick = () => {
+    const customer = { ...getCustomerFields(), submittedAt: new Date().toISOString() };
+    const obj = generateObj(customer), slug = state.plate.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'switch-panel';
+    const blob = new Blob([obj], { type: 'text/plain;charset=utf-8' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = `${slug}-3d.obj`; document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(() => URL.revokeObjectURL(url), 1000); modal.classList.add('hidden');
+  };
+  window.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); savePanelFile(); return; }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); openFileInput.click(); return; }
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); redo(); }
+  });
+  window.addEventListener('resize', () => { render3D(); render2D(); });
+  renderAll();
+})();
+</script>
+</body>
+</html>

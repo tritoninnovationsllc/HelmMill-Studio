@@ -1,0 +1,8 @@
+{
+  "name": "Remix HelmMill Studio",
+  "description": "Precision CAD and CAM workbench for designing and milling customizable marine boat switch panels with rocker switches, circular cutouts, and custom engraved labels on the Makera Z1 CNC machine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

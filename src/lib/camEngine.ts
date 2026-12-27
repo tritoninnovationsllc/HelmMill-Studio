@@ -1,0 +1,529 @@
+import {
+  CamSettings,
+  ComputedJobStats,
+  PanelProject,
+  PlateConfig,
+  Point2D,
+  Polyline,
+  SwitchElement,
+  ToolpathSegment,
+} from '../types/panel';
+import {
+  analyzeLayoutIssues,
+  checkMakeraZ1Fit,
+  circlePoints,
+  getMountingHoles,
+  getSwitchCutoutBounds,
+  getSwitchEngravingPolylines,
+  polylineLength,
+  round3,
+  roundedRectPoints,
+} from './geometry';
+import { textToPolylines } from './vectorFont';
+
+function toCnc(pt: Point2D, plate: PlateConfig, origin: CamSettings['origin']): Point2D {
+  if (origin === 'center') {
+    return {
+      x: round3(pt.x - plate.width / 2),
+      y: round3(plate.height / 2 - pt.y),
+    };
+  }
+  return {
+    x: round3(pt.x),
+    y: round3(plate.height - pt.y),
+  };
+}
+
+/** Collect all nominal plate engraving polylines (border, title, switch labels) */
+export function getAllEngravingPolylines(
+  plate: PlateConfig,
+  switches: SwitchElement[]
+): Array<{ label: string; polyline: Polyline }> {
+  const result: Array<{ label: string; polyline: Polyline }> = [];
+
+  if (plate.borderEnabled) {
+    const inset = Math.max(1.5, Math.min(plate.borderInset, Math.min(plate.width, plate.height) / 4));
+    const bw = plate.width - inset * 2;
+    const bh = plate.height - inset * 2;
+    const br = Math.max(1, plate.cornerRadius - inset * 0.5);
+    const pts = roundedRectPoints(plate.width / 2, plate.height / 2, bw, bh, br, 8);
+    result.push({ label: 'Plate Border', polyline: [...pts, pts[0]] });
+  }
+
+  if (plate.headerTitle.trim()) {
+    const topY = plate.borderEnabled ? Math.max(5.5, plate.borderInset + 3.2) : 6.0;
+    const headerRes = textToPolylines(
+      plate.headerTitle,
+      plate.width / 2,
+      topY,
+      Math.max(2.2, plate.headerHeight),
+      0.3,
+      plate.headerFont ?? 'block',
+      Boolean(plate.headerBold)
+    );
+    headerRes.polylines.forEach((poly, i) => {
+      result.push({ label: `Title ${i + 1}`, polyline: poly });
+    });
+  }
+
+  switches.forEach((sw) => {
+    const eng = getSwitchEngravingPolylines(sw);
+    eng.polylines.forEach((poly) => {
+      result.push({ label: sw.label || 'Label', polyline: poly });
+    });
+  });
+
+  return result;
+}
+
+/** Compute ordered, tool-compensated CNC toolpaths for preview & G-code export */
+export function buildToolpaths(project: PanelProject): {
+  segments: ToolpathSegment[];
+  stats: ComputedJobStats;
+} {
+  const { plate, switches, cam } = project;
+  const segments: ToolpathSegment[] = [];
+  const toolRadius = Math.max(0.05, cam.cutToolDiameter / 2);
+  const fullCutDepth = round3(plate.thickness + Math.max(0, cam.cutThroughExtra));
+  const cutPasses = Math.max(1, Math.ceil(fullCutDepth / Math.max(0.1, cam.cutStepdown)));
+
+  // 1. Engraving operations (single-stroke V-bit / engraving bit)
+  const engravingItems = getAllEngravingPolylines(plate, switches);
+  engravingItems.forEach((item, idx) => {
+    if (item.polyline.length < 2) return;
+    segments.push({
+      id: `eng-${idx}`,
+      kind: 'engrave',
+      label: `Engrave: ${item.label}`,
+      points: item.polyline,
+      closed: false,
+      passes: 1,
+      depth: Math.max(0.05, cam.engraveDepth),
+    });
+  });
+
+  // 2. Switch cutout operations (inside offset)
+  switches.forEach((sw, idx) => {
+    if (sw.shape === 'circle') {
+      const targetDia = sw.diameter - cam.cutToolDiameter;
+      const pts =
+        targetDia > 0.25
+          ? circlePoints(sw.x, sw.y, targetDia, 48)
+          : [{ x: sw.x, y: sw.y }];
+      segments.push({
+        id: `cut-${sw.id}`,
+        kind: 'cutout',
+        label: `Cutout ${idx + 1}: ${sw.label || 'Circle'}`,
+        points: pts,
+        closed: pts.length > 2,
+        passes: cutPasses,
+        depth: fullCutDepth,
+      });
+    } else {
+      const { w, h, r } = getSwitchCutoutBounds(sw);
+      const innerW = Math.max(0.5, w - cam.cutToolDiameter);
+      const innerH = Math.max(0.5, h - cam.cutToolDiameter);
+      const innerR = Math.max(0.05, r - toolRadius);
+      const pts = roundedRectPoints(sw.x, sw.y, innerW, innerH, innerR, 8);
+      segments.push({
+        id: `cut-${sw.id}`,
+        kind: 'cutout',
+        label: `Cutout ${idx + 1}: ${sw.label || 'Rocker'}`,
+        points: pts,
+        closed: true,
+        passes: cutPasses,
+        depth: fullCutDepth,
+      });
+    }
+  });
+
+  // 3. Mounting holes (inside offset)
+  const mountingHoles = getMountingHoles(plate);
+  if (cam.cutMountingHoles && mountingHoles.length > 0) {
+    mountingHoles.forEach((hole, idx) => {
+      const targetDia = plate.mountingHoleDiameter - cam.cutToolDiameter;
+      const pts =
+        targetDia > 0.25
+          ? circlePoints(hole.x, hole.y, targetDia, 28)
+          : [{ x: hole.x, y: hole.y }];
+      segments.push({
+        id: `mnt-${idx}`,
+        kind: 'mounting',
+        label: `Mount Hole ${idx + 1}`,
+        points: pts,
+        closed: pts.length > 2,
+        passes: cutPasses,
+        depth: fullCutDepth,
+      });
+    });
+  }
+
+  // 4. Outer plate perimeter (outside offset)
+  if (cam.cutPerimeter) {
+    const outerPts = roundedRectPoints(
+      plate.width / 2,
+      plate.height / 2,
+      plate.width + cam.cutToolDiameter,
+      plate.height + cam.cutToolDiameter,
+      plate.cornerRadius + toolRadius,
+      10
+    );
+    segments.push({
+      id: 'perim-0',
+      kind: 'perimeter',
+      label: 'Outer Plate Perimeter',
+      points: outerPts,
+      closed: true,
+      passes: cutPasses,
+      depth: fullCutDepth,
+      hasTabs: cam.useTabs,
+    });
+  }
+
+  // Compute job time and fit stats
+  let totalCutDistanceMm = 0;
+  let totalRapidDistanceMm = 0;
+  let cutTimeMinutes = 0;
+  let rapidTimeMinutes = 0;
+  let prevPos: Point2D = { x: 0, y: 0 };
+  const rapidRate = 2400; // Approximate Makera Z1 rapid travel mm/min
+
+  for (const seg of segments) {
+    const len = polylineLength(seg.points, seg.closed);
+    const start = seg.points[0];
+    const rapidDist = Math.hypot(start.x - prevPos.x, start.y - prevPos.y);
+    totalRapidDistanceMm += rapidDist;
+    rapidTimeMinutes += rapidDist / rapidRate;
+
+    const opFeed = seg.kind === 'engrave' ? cam.engraveFeed : cam.cutFeed;
+    const opPlunge = seg.kind === 'engrave' ? cam.engravePlunge : cam.cutPlunge;
+    const segCutDist = len * seg.passes;
+    totalCutDistanceMm += segCutDist;
+    cutTimeMinutes += segCutDist / Math.max(50, opFeed);
+    cutTimeMinutes += (seg.depth + cam.safeZ) / Math.max(50, opPlunge);
+    prevPos = seg.closed ? seg.points[0] : seg.points[seg.points.length - 1];
+  }
+
+  const fit = checkMakeraZ1Fit(plate);
+  const issues = analyzeLayoutIssues(plate, switches);
+
+  return {
+    segments,
+    stats: {
+      totalCutDistanceMm: round3(totalCutDistanceMm),
+      totalRapidDistanceMm: round3(totalRapidDistanceMm),
+      estimatedMinutes: Math.max(0.2, Math.round((cutTimeMinutes + rapidTimeMinutes) * 10) / 10),
+      engraveCount: engravingItems.length,
+      cutoutCount: switches.length,
+      mountingCount: cam.cutMountingHoles ? mountingHoles.length : 0,
+      fitsMakeraZ1: fit.fits,
+      exceedsX: fit.exceedsX,
+      exceedsY: fit.exceedsY,
+      minEdgeClearanceMm: round3(issues.minEdgeClearanceMm),
+      overlappingCount: issues.overlappingIds.size,
+      outOfBoundsCount: issues.outOfBoundsIds.size,
+    },
+  };
+}
+
+/** Check if a cumulative distance along a perimeter falls inside one of 4 holding tabs */
+function isInTab(dist: number, totalLen: number, tabWidth: number): boolean {
+  if (totalLen < tabWidth * 8) return false;
+  const fractions = [0.125, 0.375, 0.625, 0.875];
+  const half = tabWidth / 2;
+  return fractions.some((f) => {
+    const center = f * totalLen;
+    return Math.abs(dist - center) <= half;
+  });
+}
+
+function appendSegmentGcode(
+  lines: string[],
+  seg: ToolpathSegment,
+  plate: PlateConfig,
+  cam: CamSettings
+) {
+  const isEngrave = seg.kind === 'engrave';
+  const feed = Math.round(isEngrave ? cam.engraveFeed : cam.cutFeed);
+  const plunge = Math.round(isEngrave ? cam.engravePlunge : cam.cutPlunge);
+  const safeZ = round3(cam.safeZ);
+  const totalDepth = round3(seg.depth);
+  const stepdown = isEngrave ? totalDepth : Math.max(0.1, cam.cutStepdown);
+  const tabZ = seg.hasTabs ? -round3(Math.max(0.2, totalDepth - cam.tabHeight)) : -totalDepth;
+
+  lines.push(`(${seg.label})`);
+
+  const pts = seg.points;
+  if (pts.length === 0) return;
+
+  // Single-point plunge drill (small hole <= tool diameter)
+  if (pts.length === 1) {
+    const p = toCnc(pts[0], plate, cam.origin);
+    lines.push(`G0 Z${safeZ}`);
+    lines.push(`G0 X${p.x} Y${p.y}`);
+    lines.push(`G1 Z${-totalDepth} F${plunge}`);
+    lines.push(`G0 Z${safeZ}`);
+    return;
+  }
+
+  const start = toCnc(pts[0], plate, cam.origin);
+  lines.push(`G0 Z${safeZ}`);
+  lines.push(`G0 X${start.x} Y${start.y}`);
+
+  const totalLen = polylineLength(pts, seg.closed);
+  const passCount = Math.max(1, Math.ceil(totalDepth / stepdown));
+
+  for (let pass = 1; pass <= passCount; pass++) {
+    const targetZ = -round3(Math.min(totalDepth, pass * stepdown));
+    const useTabsThisPass = Boolean(seg.hasTabs && cam.useTabs && targetZ < tabZ);
+
+    lines.push(`G1 Z${targetZ} F${plunge}`);
+
+    let cumDist = 0;
+    let prevPt = pts[0];
+    let currentZ = targetZ;
+
+    const walkList = seg.closed ? [...pts.slice(1), pts[0]] : pts.slice(1);
+    for (const rawPt of walkList) {
+      const segDist = Math.hypot(rawPt.x - prevPt.x, rawPt.y - prevPt.y);
+      const midDist = cumDist + segDist / 2;
+      const desiredZ = useTabsThisPass && isInTab(midDist, totalLen, cam.tabWidth) ? tabZ : targetZ;
+      const cp = toCnc(rawPt, plate, cam.origin);
+
+      if (Math.abs(desiredZ - currentZ) > 0.005) {
+        lines.push(`G1 Z${desiredZ} F${plunge}`);
+        currentZ = desiredZ;
+      }
+      lines.push(`G1 X${cp.x} Y${cp.y} F${feed}`);
+      cumDist += segDist;
+      prevPt = rawPt;
+    }
+
+    if (!seg.closed && pass < passCount) {
+      lines.push(`G0 Z${safeZ}`);
+      lines.push(`G0 X${start.x} Y${start.y}`);
+    }
+  }
+
+  lines.push(`G0 Z${safeZ}`);
+}
+
+export type GcodeExportMode = 'combined' | 'engrave' | 'cutouts';
+
+/**
+ * Generates clean, GRBL-compatible G-code tailored for the Makera Z1 desktop CNC.
+ */
+export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'combined'): string {
+  const { plate, cam } = project;
+  const { segments } = buildToolpaths(project);
+  const engraveSegs = segments.filter((s) => s.kind === 'engrave');
+  const cutSegs = segments.filter((s) => s.kind !== 'engrave');
+
+  const lines: string[] = [
+    `(HelmMill Studio - Makera Z1 G-code)`,
+    `(Project: ${plate.name})`,
+    `(Mode: ${mode.toUpperCase()})`,
+    `(Panel: ${round3(plate.width)} x ${round3(plate.height)} x ${round3(plate.thickness)} mm)`,
+    `(Work Origin: ${cam.origin === 'bottom-left' ? 'Front-Left Corner, Top of Stock' : 'Center of Plate, Top of Stock'})`,
+    `(Generated: ${new Date().toISOString()})`,
+    `G21 (Millimeters)`,
+    `G90 (Absolute positioning)`,
+    `G54 (Work coordinate system)`,
+    `G0 Z${round3(cam.safeZ)}`,
+    ``,
+  ];
+
+  const emitEngrave = mode === 'combined' || mode === 'engrave';
+  const emitCut = mode === 'combined' || mode === 'cutouts';
+
+  if (emitEngrave && engraveSegs.length > 0) {
+    lines.push(`(=== OPERATION 1: ENGRAVING ===)`);
+    lines.push(`(Tool: ${cam.engraveToolDiameter} mm V-bit / Engraving bit | Depth: ${cam.engraveDepth} mm)`);
+    lines.push(`M3 S${Math.round(cam.engraveRpm)}`);
+    lines.push(`G4 P1.5`);
+    engraveSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));
+    lines.push(`M5`);
+    lines.push(``);
+  }
+
+  if (emitEngrave && emitCut && engraveSegs.length > 0 && cutSegs.length > 0) {
+    lines.push(`(=== MANUAL TOOL CHANGE FOR MAKERA Z1 ===)`);
+    lines.push(`G0 Z${round3(Math.max(cam.safeZ, 25))}`);
+    lines.push(`G0 X0 Y0`);
+    lines.push(`(Swap to ${cam.cutToolDiameter} mm flat end mill and re-probe Z)`);
+    lines.push(`M0`);
+    lines.push(``);
+  }
+
+  if (emitCut && cutSegs.length > 0) {
+    lines.push(`(=== OPERATION 2: CUTOUTS & PROFILE ===)`);
+    lines.push(`(Tool: ${cam.cutToolDiameter} mm flat end mill | Stepdown: ${cam.cutStepdown} mm)`);
+    lines.push(`M3 S${Math.round(cam.cutRpm)}`);
+    lines.push(`G4 P1.5`);
+    cutSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));
+    lines.push(`M5`);
+    lines.push(``);
+  }
+
+  lines.push(`G0 Z${round3(Math.max(cam.safeZ, 15))}`);
+  lines.push(`G0 X0 Y0`);
+  lines.push(`M30 (End of program)`);
+  lines.push(``);
+
+  return lines.join('\n');
+}
+
+/**
+ * Generates a 1:1 millimeter-scaled vector SVG with color-coded CAM layers
+ * ready for direct import into MakeraCAM, LightBurn, or Inkscape.
+ */
+export function generateSvgExport(project: PanelProject): string {
+  const { plate, switches } = project;
+  const eng = getAllEngravingPolylines(plate, switches);
+  const mounting = getMountingHoles(plate);
+  const plateOutline = roundedRectPoints(
+    plate.width / 2,
+    plate.height / 2,
+    plate.width,
+    plate.height,
+    plate.cornerRadius,
+    12
+  );
+
+  const toPath = (pts: Polyline, closed = false) =>
+    pts
+      .map((p, i) => `${i === 0 ? 'M' : 'L'} ${round3(p.x)} ${round3(p.y)}`)
+      .join(' ') + (closed ? ' Z' : '');
+
+  const cutoutPaths = switches.map((sw) => {
+    if (sw.shape === 'circle') {
+      return `    <circle cx="${round3(sw.x)}" cy="${round3(sw.y)}" r="${round3(sw.diameter / 2)}" />`;
+    }
+    const { w, h, r } = getSwitchCutoutBounds(sw);
+    return `    <path d="${toPath(roundedRectPoints(sw.x, sw.y, w, h, r, 10), true)}" />`;
+  });
+
+  const mountPaths = mounting.map(
+    (m) => `    <circle cx="${round3(m.x)}" cy="${round3(m.y)}" r="${round3(plate.mountingHoleDiameter / 2)}" />`
+  );
+
+  const engravePaths = eng.map((e) => `    <path d="${toPath(e.polyline, false)}" />`);
+
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<!-- HelmMill Studio 1:1 SVG Export for MakeraCAM / Z1 (${plate.name}) -->`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${round3(plate.width)}mm" height="${round3(plate.height)}mm" viewBox="0 0 ${round3(plate.width)} ${round3(plate.height)}">`,
+    `  <g id="perimeter" fill="none" stroke="#dc2626" stroke-width="0.2">`,
+    `    <path d="${toPath(plateOutline, true)}" />`,
+    `  </g>`,
+    `  <g id="mounting-holes" fill="none" stroke="#059669" stroke-width="0.2">`,
+    ...mountPaths,
+    `  </g>`,
+    `  <g id="cutouts" fill="none" stroke="#0284c7" stroke-width="0.2">`,
+    ...cutoutPaths,
+    `  </g>`,
+    `  <g id="engraving" fill="none" stroke="#d97706" stroke-width="0.25" stroke-linecap="round" stroke-linejoin="round">`,
+    ...engravePaths,
+    `  </g>`,
+    `</svg>`,
+    ``,
+  ].join('\n');
+}
+
+/**
+ * Generates an AutoCAD R12 ASCII DXF with separate layers for MakeraCAM, Fusion 360, and VCarve.
+ */
+export function generateDxfExport(project: PanelProject): string {
+  const { plate, switches } = project;
+  const eng = getAllEngravingPolylines(plate, switches);
+  const mounting = getMountingHoles(plate);
+  const plateOutline = roundedRectPoints(
+    plate.width / 2,
+    plate.height / 2,
+    plate.width,
+    plate.height,
+    plate.cornerRadius,
+    12
+  );
+
+  const lines: string[] = [
+    '0', 'SECTION',
+    '2', 'HEADER',
+    '9', '$INSUNITS',
+    '70', '4', // Millimeters
+    '0', 'ENDSEC',
+    '0', 'SECTION',
+    '2', 'ENTITIES',
+  ];
+
+  const addLineSegments = (pts: Polyline, layer: string, closed: boolean) => {
+    const count = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < count; i++) {
+      const a = pts[i];
+      const b = pts[(i + 1) % pts.length];
+      lines.push(
+        '0', 'LINE',
+        '8', layer,
+        '10', String(round3(a.x)),
+        '20', String(round3(plate.height - a.y)),
+        '30', '0',
+        '11', String(round3(b.x)),
+        '21', String(round3(plate.height - b.y)),
+        '31', '0'
+      );
+    }
+  };
+
+  const addCircle = (cx: number, cy: number, diameter: number, layer: string) => {
+    lines.push(
+      '0', 'CIRCLE',
+      '8', layer,
+      '10', String(round3(cx)),
+      '20', String(round3(plate.height - cy)),
+      '30', '0',
+      '40', String(round3(diameter / 2))
+    );
+  };
+
+  addLineSegments(plateOutline, 'OUTLINE', true);
+
+  mounting.forEach((m) => {
+    addCircle(m.x, m.y, plate.mountingHoleDiameter, 'MOUNT_HOLES');
+  });
+
+  switches.forEach((sw) => {
+    if (sw.shape === 'circle') {
+      addCircle(sw.x, sw.y, sw.diameter, 'CUTOUTS');
+    } else {
+      const { w, h, r } = getSwitchCutoutBounds(sw);
+      addLineSegments(roundedRectPoints(sw.x, sw.y, w, h, r, 10), 'CUTOUTS', true);
+    }
+  });
+
+  eng.forEach((e) => {
+    addLineSegments(e.polyline, 'ENGRAVE', false);
+  });
+
+  lines.push('0', 'ENDSEC', '0', 'EOF', '');
+  return lines.join('\n');
+}
+
+export function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8') {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function sanitizeFileSlug(name: string): string {
+  const cleaned = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return cleaned || 'boat-switch-panel';
+}

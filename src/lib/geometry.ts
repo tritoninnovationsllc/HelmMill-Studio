@@ -1,0 +1,309 @@
+import { MAKERA_Z1_SPECS } from '../data/presets';
+import {
+  PlateConfig,
+  Point2D,
+  Polyline,
+  SwitchElement,
+  UnitMode,
+} from '../types/panel';
+import { textToPolylines } from './vectorFont';
+
+export const MM_PER_IN = 25.4;
+
+export function toDisplayUnit(mm: number, unit: UnitMode): number {
+  return unit === 'in' ? mm / MM_PER_IN : mm;
+}
+
+export function fromDisplayUnit(val: number, unit: UnitMode): number {
+  return unit === 'in' ? val * MM_PER_IN : val;
+}
+
+export function formatDim(mm: number, unit: UnitMode): string {
+  if (unit === 'in') {
+    return `${(mm / MM_PER_IN).toFixed(3)}"`;
+  }
+  return `${Number.isInteger(Math.round(mm * 10) / 10) ? mm.toFixed(1) : mm.toFixed(1)} mm`;
+}
+
+export function formatCoord(mm: number, unit: UnitMode): string {
+  if (unit === 'in') {
+    return `${(mm / MM_PER_IN).toFixed(3)}`;
+  }
+  return `${mm.toFixed(1)}`;
+}
+
+/** Round to 3 decimal places cleanly */
+export function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+/** Effective rendered width/height of a switch cutout taking rotation into account */
+export function getSwitchCutoutBounds(sw: SwitchElement): {
+  w: number;
+  h: number;
+  r: number;
+} {
+  if (sw.shape === 'circle') {
+    return { w: sw.diameter, h: sw.diameter, r: sw.diameter / 2 };
+  }
+  const rotated = sw.rotation === 90;
+  const w = rotated ? sw.height : sw.width;
+  const h = rotated ? sw.width : sw.height;
+  const maxR = Math.min(w, h) / 2;
+  return { w, h, r: Math.min(sw.cornerRadius, maxR) };
+}
+
+/** Generate a closed polygon approximating a rounded rectangle centered at (cx, cy) */
+export function roundedRectPoints(
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  radius: number,
+  arcSteps = 8
+): Polyline {
+  const halfW = w / 2;
+  const halfH = h / 2;
+  const r = Math.max(0, Math.min(radius, halfW, halfH));
+  if (r <= 0.01) {
+    return [
+      { x: cx - halfW, y: cy - halfH },
+      { x: cx + halfW, y: cy - halfH },
+      { x: cx + halfW, y: cy + halfH },
+      { x: cx - halfW, y: cy + halfH },
+    ];
+  }
+
+  const pts: Polyline = [];
+  const corners: Array<{ cx: number; cy: number; start: number; end: number }> = [
+    { cx: cx + halfW - r, cy: cy - halfH + r, start: -Math.PI / 2, end: 0 },
+    { cx: cx + halfW - r, cy: cy + halfH - r, start: 0, end: Math.PI / 2 },
+    { cx: cx - halfW + r, cy: cy + halfH - r, start: Math.PI / 2, end: Math.PI },
+    { cx: cx - halfW + r, cy: cy - halfH + r, start: Math.PI, end: (3 * Math.PI) / 2 },
+  ];
+
+  for (const c of corners) {
+    for (let i = 0; i <= arcSteps; i++) {
+      const t = i / arcSteps;
+      const angle = c.start + (c.end - c.start) * t;
+      pts.push({
+        x: c.cx + Math.cos(angle) * r,
+        y: c.cy + Math.sin(angle) * r,
+      });
+    }
+  }
+  return pts;
+}
+
+/** Generate a closed polygon approximating a circle centered at (cx, cy) */
+export function circlePoints(
+  cx: number,
+  cy: number,
+  diameter: number,
+  segments = 48
+): Polyline {
+  const radius = Math.max(0.05, diameter / 2);
+  const pts: Polyline = [];
+  for (let i = 0; i < segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    pts.push({
+      x: cx + Math.cos(a) * radius,
+      y: cy + Math.sin(a) * radius,
+    });
+  }
+  return pts;
+}
+
+/** Convert a polyline into an SVG path `d` attribute */
+export function polylineToSvgPath(pts: Polyline, closed = false): string {
+  if (pts.length === 0) return '';
+  const head = `M ${round3(pts[0].x)} ${round3(pts[0].y)}`;
+  const body = pts
+    .slice(1)
+    .map((p) => `L ${round3(p.x)} ${round3(p.y)}`)
+    .join(' ');
+  return closed ? `${head} ${body} Z` : `${head} ${body}`;
+}
+
+/** Mounting hole centers in SVG coordinates (origin top-left of plate) */
+export function getMountingHoles(plate: PlateConfig): Point2D[] {
+  if (plate.mountingPattern === 'none') return [];
+  const d = Math.max(2, Math.min(plate.mountingInset, Math.min(plate.width, plate.height) / 3));
+  const corners: Point2D[] = [
+    { x: d, y: d },
+    { x: plate.width - d, y: d },
+    { x: plate.width - d, y: plate.height - d },
+    { x: d, y: plate.height - d },
+  ];
+  if (plate.mountingPattern === '6-hole') {
+    corners.push(
+      { x: plate.width / 2, y: d },
+      { x: plate.width / 2, y: plate.height - d }
+    );
+  }
+  return corners;
+}
+
+/** Compute the engraving polylines for a single switch (label, sub-label, optional underline/frame) */
+export function getSwitchEngravingPolylines(sw: SwitchElement): {
+  polylines: Polyline[];
+  labelTopY: number;
+  labelWidth: number;
+  subLabelTopY: number;
+  totalBounds: { minX: number; minY: number; maxX: number; maxY: number };
+} {
+  const { w, h } = getSwitchCutoutBounds(sw);
+  const polylines: Polyline[] = [];
+
+  const isBelow = sw.labelPosition !== 'above';
+  const mainHeight = Math.max(1.8, sw.labelHeight);
+  const subHeight = Math.max(1.6, mainHeight * 0.65);
+
+  const labelTopY = isBelow
+    ? sw.y + h / 2 + sw.labelOffset
+    : sw.y - h / 2 - sw.labelOffset - mainHeight;
+
+  const fontId = sw.labelFont ?? 'block';
+  const isBold = Boolean(sw.labelBold);
+  const mainRes = textToPolylines(sw.label, sw.x, labelTopY, mainHeight, sw.letterSpacing, fontId, isBold);
+  polylines.push(...mainRes.polylines);
+
+  let subLabelTopY = isBelow
+    ? labelTopY + mainHeight + Math.max(1.6, mainHeight * 0.48)
+    : labelTopY - Math.max(1.6, mainHeight * 0.48) - subHeight;
+
+  let subWidth = 0;
+  if (sw.subLabel.trim()) {
+    const subRes = textToPolylines(sw.subLabel, sw.x, subLabelTopY, subHeight, sw.letterSpacing * 0.8, fontId, isBold);
+    polylines.push(...subRes.polylines);
+    subWidth = subRes.width;
+  }
+
+  if (sw.showUnderline && sw.label.trim()) {
+    const ruleW = Math.max(w * 0.85, mainRes.width + 2);
+    const ruleY = isBelow
+      ? sw.y + h / 2 + sw.labelOffset * 0.52
+      : sw.y - h / 2 - sw.labelOffset * 0.52;
+    polylines.push([
+      { x: sw.x - ruleW / 2, y: ruleY },
+      { x: sw.x + ruleW / 2, y: ruleY },
+    ]);
+  }
+
+  const contentW = Math.max(w, mainRes.width, subWidth);
+  const topEdge = Math.min(
+    sw.y - h / 2,
+    sw.label.trim() ? labelTopY : sw.y - h / 2,
+    sw.subLabel.trim() ? subLabelTopY : sw.y - h / 2
+  );
+  const bottomEdge = Math.max(
+    sw.y + h / 2,
+    sw.label.trim() ? labelTopY + mainHeight : sw.y + h / 2,
+    sw.subLabel.trim() ? subLabelTopY + subHeight : sw.y + h / 2
+  );
+
+  if (sw.showFrame) {
+    const padX = 3.2;
+    const padY = 2.8;
+    const frameW = contentW + padX * 2;
+    const frameH = bottomEdge - topEdge + padY * 2;
+    const framePts = roundedRectPoints(
+      sw.x,
+      (topEdge + bottomEdge) / 2,
+      frameW,
+      frameH,
+      Math.min(2.2, sw.shape === 'circle' ? 3.0 : 1.8),
+      6
+    );
+    polylines.push([...framePts, framePts[0]]);
+  }
+
+  return {
+    polylines,
+    labelTopY,
+    labelWidth: mainRes.width,
+    subLabelTopY,
+    totalBounds: {
+      minX: sw.x - contentW / 2,
+      maxX: sw.x + contentW / 2,
+      minY: topEdge,
+      maxY: bottomEdge,
+    },
+  };
+}
+
+/** Check panel fit against Makera Z1 work envelope (200 x 200 mm) */
+export function checkMakeraZ1Fit(plate: PlateConfig): {
+  fits: boolean;
+  exceedsX: boolean;
+  exceedsY: boolean;
+} {
+  const exceedsX = plate.width > MAKERA_Z1_SPECS.workX;
+  const exceedsY = plate.height > MAKERA_Z1_SPECS.workY;
+  return {
+    fits: !exceedsX && !exceedsY,
+    exceedsX,
+    exceedsY,
+  };
+}
+
+/** Detect cutouts overlapping or extending outside plate boundaries */
+export function analyzeLayoutIssues(
+  plate: PlateConfig,
+  switches: SwitchElement[]
+): {
+  outOfBoundsIds: Set<string>;
+  overlappingIds: Set<string>;
+  minEdgeClearanceMm: number;
+} {
+  const outOfBoundsIds = new Set<string>();
+  const overlappingIds = new Set<string>();
+  let minEdgeClearanceMm = Infinity;
+  const minSafeMargin = 3.0;
+
+  for (const sw of switches) {
+    const { w, h } = getSwitchCutoutBounds(sw);
+    const left = sw.x - w / 2;
+    const right = plate.width - (sw.x + w / 2);
+    const top = sw.y - h / 2;
+    const bottom = plate.height - (sw.y + h / 2);
+    const edge = Math.min(left, right, top, bottom);
+    minEdgeClearanceMm = Math.min(minEdgeClearanceMm, edge);
+    if (edge < minSafeMargin) {
+      outOfBoundsIds.add(sw.id);
+    }
+  }
+
+  for (let i = 0; i < switches.length; i++) {
+    const a = switches[i];
+    const ab = getSwitchCutoutBounds(a);
+    for (let j = i + 1; j < switches.length; j++) {
+      const b = switches[j];
+      const bb = getSwitchCutoutBounds(b);
+      const dx = Math.abs(a.x - b.x);
+      const dy = Math.abs(a.y - b.y);
+      const pad = 2.0; // Minimum 2 mm material web between cutouts
+      if (dx < (ab.w + bb.w) / 2 + pad && dy < (ab.h + bb.h) / 2 + pad) {
+        overlappingIds.add(a.id);
+        overlappingIds.add(b.id);
+      }
+    }
+  }
+
+  return {
+    outOfBoundsIds,
+    overlappingIds,
+    minEdgeClearanceMm: Number.isFinite(minEdgeClearanceMm) ? Math.max(0, minEdgeClearanceMm) : 0,
+  };
+}
+
+export function polylineLength(pts: Polyline, closed = false): number {
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) {
+    len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  }
+  if (closed && pts.length > 2) {
+    len += Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y);
+  }
+  return len;
+}
