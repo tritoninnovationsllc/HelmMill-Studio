@@ -353,7 +353,8 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
 
   if (emitEngrave && engraveSegs.length > 0) {
     lines.push(`(=== OPERATION 1: ENGRAVING ===)`);
-    lines.push(`(Tool: ${cam.engraveToolDiameter} mm V-bit / Engraving bit | Depth: ${cam.engraveDepth} mm)`);
+    lines.push(`(Tool: T1 - ${cam.engraveToolDiameter} mm V-bit / Engraving bit | Depth: ${cam.engraveDepth} mm)`);
+    lines.push(`M6 T1`);
     lines.push(`M3 S${Math.round(cam.engraveRpm)}`);
     lines.push(`G4 P1.5`);
     engraveSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));
@@ -362,17 +363,19 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
   }
 
   if (emitEngrave && emitCut && engraveSegs.length > 0 && cutSegs.length > 0) {
-    lines.push(`(=== MANUAL TOOL CHANGE FOR MAKERA Z1 ===)`);
+    lines.push(`(=== TOOL CHANGE FOR MAKERA Z1 ===)`);
     lines.push(`G0 Z${round3(Math.max(cam.safeZ, 25))}`);
-    lines.push(`G0 X0 Y0`);
-    lines.push(`(Swap to ${cam.cutToolDiameter} mm flat end mill and re-probe Z)`);
-    lines.push(`M0`);
+    lines.push(`(Swap to T2: ${cam.cutToolDiameter} mm flat end mill and follow tool-change/TLO prompt)`);
+    lines.push(`M6 T2`);
     lines.push(``);
+  } else if (!emitEngrave && emitCut && cutSegs.length > 0) {
+    lines.push(`(Tool: T2 - ${cam.cutToolDiameter} mm flat end mill)`);
+    lines.push(`M6 T2`);
   }
 
   if (emitCut && cutSegs.length > 0) {
     lines.push(`(=== OPERATION 2: CUTOUTS & PROFILE ===)`);
-    lines.push(`(Tool: ${cam.cutToolDiameter} mm flat end mill | Stepdown: ${cam.cutStepdown} mm)`);
+    lines.push(`(Tool: T2 - ${cam.cutToolDiameter} mm flat end mill | Stepdown: ${cam.cutStepdown} mm)`);
     lines.push(`M3 S${Math.round(cam.cutRpm)}`);
     lines.push(`G4 P1.5`);
     cutSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));

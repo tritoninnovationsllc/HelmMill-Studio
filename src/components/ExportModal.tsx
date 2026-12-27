@@ -140,7 +140,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                 Ready-to-Mill G-Code (.nc)
               </h3>
               <p className="text-[11px] text-slate-600 leading-relaxed">
-                GRBL-compatible millimeters (G21), with automatic inside/outside tool offset compensation. Separate files work cleanly with the Z1 lever quick-change system.
+                Makera Z1 compatible millimeters (G21), with automatic inside/outside tool offset compensation. Separate files work cleanly with the Z1 lever quick-change system.
               </p>
 
               <div className="space-y-2 pt-1">
@@ -186,7 +186,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                       Combined Program (.nc)
                     </div>
                     <div className="text-[11px] text-sky-100">
-                      Includes M0 pause for manual bit swap
+                      Uses M6 T1 / M6 T2 tool change &amp; TLO probe
                     </div>
                   </div>
                   <Download className="w-4 h-4 shrink-0" />
