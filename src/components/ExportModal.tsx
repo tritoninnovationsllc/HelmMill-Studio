@@ -9,6 +9,7 @@ import {
   generateSvgExport,
   sanitizeFileSlug,
 } from '../lib/camEngine';
+import { getStockPlacement } from '../lib/geometry';
 import { downloadBinaryFile, generateMakeraMks } from '../lib/mksExport';
 import { ComputedJobStats, PanelProject } from '../types/panel';
 
@@ -31,6 +32,10 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
 
   const slug = sanitizeFileSlug(project.plate.name);
   const lineCount = useMemo(() => gcode.split('\n').length, [gcode]);
+  const stock = useMemo(
+    () => getStockPlacement(project.plate, project.cam),
+    [project.plate, project.cam]
+  );
 
   const handleDownloadGcode = (mode: GcodeExportMode) => {
     const suffix =
@@ -103,7 +108,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
               Export for Makera Z1
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              {project.plate.name} · {project.plate.width.toFixed(1)} × {project.plate.height.toFixed(1)} × {project.plate.thickness.toFixed(1)} mm · Est. {stats.estimatedMinutes.toFixed(1)} min
+              {project.plate.name} · Panel {project.plate.width.toFixed(1)} × {project.plate.height.toFixed(1)} mm · Stock {stock.stockWidth.toFixed(1)} × {stock.stockHeight.toFixed(1)} × {project.plate.thickness.toFixed(1)} mm · Est. {stats.estimatedMinutes.toFixed(1)} min
             </p>
           </div>
           <button
@@ -121,7 +126,12 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
           <div className="md:col-span-5 p-5 overflow-y-auto space-y-5">
             {!stats.fitsMakeraZ1 && (
               <div className="p-3 rounded border border-amber-200 bg-amber-50 text-xs text-amber-900 leading-relaxed">
-                Warning: Plate exceeds the Makera Z1 200 × 200 mm bed area. Reduce panel size or tile your cut before running.
+                Warning: Stock or plate exceeds the Makera Z1 200 × 200 mm bed area. Reduce size or tile your cut before running.
+              </div>
+            )}
+            {!stats.stockFitsPlate && (
+              <div className="p-3 rounded border border-amber-200 bg-amber-50 text-xs text-amber-900 leading-relaxed">
+                Warning: Finished plate extends outside the configured stock ({stock.stockWidth.toFixed(1)} × {stock.stockHeight.toFixed(1)} mm). Increase stock size or adjust offsets.
               </div>
             )}
 
@@ -260,7 +270,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
             <div className="pt-4 border-t border-slate-200 text-[11px] text-slate-600 space-y-1">
               <div className="font-semibold text-slate-800">Before Milling Checklist</div>
               <div>1. Secure stock flat on wasteboard with clamps or double-sided tape.</div>
-              <div>2. Set work origin to {project.cam.origin === 'bottom-left' ? 'bottom-left corner' : 'plate center'} and probe Z top surface.</div>
+              <div>2. Set work origin to {project.cam.origin === 'bottom-left' ? 'bottom-left corner of the stock' : 'center of the stock'} and probe Z top surface.</div>
               <div>3. Run engraving pass first, swap to {project.cam.cutToolDiameter} mm end mill, and re-probe Z.</div>
             </div>
           </div>

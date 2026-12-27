@@ -567,7 +567,10 @@ export default function App() {
 
       <TopBar
         viewMode={viewMode}
-        onChangeView={setViewMode}
+        onChangeView={(mode) => {
+          setViewMode(mode);
+          if (mode === 'toolpaths') setSelectedId(null);
+        }}
         onOpenTemplates={() => setShowTemplates(true)}
         onOpenCustomerTool={() => setShowCustomerTool(true)}
         onOpenFile={handleTriggerOpenFile}

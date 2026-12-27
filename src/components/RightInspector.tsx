@@ -1,10 +1,10 @@
-import { Copy, RotateCw, Trash2 } from 'lucide-react';
+import { AlignCenter, Copy, RotateCw, Trash2 } from 'lucide-react';
 import {
   MAKERA_Z1_SPECS,
   MARINE_LABEL_SUGGESTIONS,
   SWITCH_PRESETS,
 } from '../data/presets';
-import { fromDisplayUnit, toDisplayUnit } from '../lib/geometry';
+import { fromDisplayUnit, getStockPlacement, toDisplayUnit } from '../lib/geometry';
 import { ENGRAVING_FONTS } from '../lib/vectorFont';
 import {
   CamSettings,
@@ -459,9 +459,50 @@ export function RightInspector({
     );
   }
 
-  // Nothing selected: Show Makera Z1 Machining Parameters & Panel Summary
+  // Nothing selected: Show Makera Z1 Machining Parameters, Stock Setup & Panel Summary
+  const stock = getStockPlacement(plate, cam);
+  const stockStep = unit === 'in' ? 0.05 : 1;
   const commitCamNum = (key: keyof CamSettings, val: number, min: number, max: number) => {
     onUpdateCam({ [key]: Math.max(min, Math.min(max, val)) } as Partial<CamSettings>);
+  };
+  const commitStockDim = (key: 'stockWidth' | 'stockHeight', displayVal: number) => {
+    const mm = Math.max(10, Math.min(400, fromDisplayUnit(displayVal, unit)));
+    if (stock.centered) {
+      const nextW = key === 'stockWidth' ? mm : stock.stockWidth;
+      const nextH = key === 'stockHeight' ? mm : stock.stockHeight;
+      onUpdateCam({
+        [key]: mm,
+        stockOffsetX: Number(((nextW - plate.width) / 2).toFixed(3)),
+        stockOffsetY: Number(((nextH - plate.height) / 2).toFixed(3)),
+      });
+    } else {
+      onUpdateCam({ [key]: mm });
+    }
+  };
+  const commitStockOffset = (key: 'stockOffsetX' | 'stockOffsetY', displayVal: number) => {
+    const mm = Math.max(-200, Math.min(350, fromDisplayUnit(displayVal, unit)));
+    onUpdateCam({
+      stockCentered: false,
+      [key]: mm,
+    });
+  };
+  const handleCenterOnStock = () => {
+    onUpdateCam({
+      stockWidth: stock.stockWidth,
+      stockHeight: stock.stockHeight,
+      stockCentered: true,
+      stockOffsetX: Number(((stock.stockWidth - plate.width) / 2).toFixed(3)),
+      stockOffsetY: Number(((stock.stockHeight - plate.height) / 2).toFixed(3)),
+    });
+  };
+  const handleEnableCustomOffset = () => {
+    onUpdateCam({
+      stockWidth: stock.stockWidth,
+      stockHeight: stock.stockHeight,
+      stockCentered: false,
+      stockOffsetX: stock.offsetX,
+      stockOffsetY: stock.offsetY,
+    });
   };
 
   return (
@@ -666,14 +707,124 @@ export function RightInspector({
         </div>
       </section>
 
+      {/* Stock Size & Panel Placement */}
+      <section className="p-4 border-b border-slate-200 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-semibold text-slate-900">Stock Size & Placement</h3>
+          <span className="text-[10px] font-mono text-slate-500">{unitSuffix}</span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">
+              Stock W ({unitSuffix})
+            </label>
+            <NumericInput
+              step={stockStep}
+              min={minDisp(10)}
+              max={maxDisp(400)}
+              value={numVal(stock.stockWidth)}
+              resetKey={unit}
+              ariaLabel={`Stock width (${unitSuffix})`}
+              onCommit={(v) => commitStockDim('stockWidth', v)}
+              className={`w-full h-8 px-2 text-xs font-mono tabular-nums border rounded focus:outline-none focus:border-sky-600 ${
+                stock.exceedsZ1X ? 'border-amber-500 text-amber-900' : 'border-slate-200 text-slate-900'
+              }`}
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">
+              Stock H ({unitSuffix})
+            </label>
+            <NumericInput
+              step={stockStep}
+              min={minDisp(10)}
+              max={maxDisp(400)}
+              value={numVal(stock.stockHeight)}
+              resetKey={unit}
+              ariaLabel={`Stock height (${unitSuffix})`}
+              onCommit={(v) => commitStockDim('stockHeight', v)}
+              className={`w-full h-8 px-2 text-xs font-mono tabular-nums border rounded focus:outline-none focus:border-sky-600 ${
+                stock.exceedsZ1Y ? 'border-amber-500 text-amber-900' : 'border-slate-200 text-slate-900'
+              }`}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 bg-slate-100 p-0.5 rounded">
+          <button
+            type="button"
+            onClick={handleCenterOnStock}
+            className={`py-1 px-1.5 text-[11px] font-medium rounded transition-colors cursor-pointer flex items-center justify-center gap-1 ${
+              stock.centered
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <AlignCenter className="w-3 h-3" />
+            Center on Stock
+          </button>
+          <button
+            type="button"
+            onClick={handleEnableCustomOffset}
+            className={`py-1 px-1.5 text-[11px] font-medium rounded transition-colors cursor-pointer ${
+              !stock.centered
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Custom Offset
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">
+              Offset X Left ({unitSuffix})
+            </label>
+            <NumericInput
+              step={fineStep}
+              min={minDisp(-200)}
+              max={maxDisp(350)}
+              value={numVal(stock.offsetX)}
+              resetKey={`${unit}:${stock.centered ? 'c' : 'm'}`}
+              ariaLabel={`Panel offset X from stock left edge (${unitSuffix})`}
+              onCommit={(v) => commitStockOffset('stockOffsetX', v)}
+              className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-slate-600 mb-1">
+              Offset Y Bottom ({unitSuffix})
+            </label>
+            <NumericInput
+              step={fineStep}
+              min={minDisp(-200)}
+              max={maxDisp(350)}
+              value={numVal(stock.offsetY)}
+              resetKey={`${unit}:${stock.centered ? 'c' : 'm'}`}
+              ariaLabel={`Panel offset Y from stock bottom edge (${unitSuffix})`}
+              onCommit={(v) => commitStockOffset('stockOffsetY', v)}
+              className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
+        </div>
+
+        {!stock.fitsPlate && (
+          <div className="p-2 rounded border border-amber-200 bg-amber-50 text-[11px] text-amber-900 leading-snug">
+            Finished plate extends outside the stock boundary. Increase stock size or adjust offsets.
+          </div>
+        )}
+      </section>
+
       {/* Work Origin */}
       <section className="p-4 space-y-2">
         <h3 className="text-xs font-semibold text-slate-900">Work Zero Origin (G54)</h3>
         <div className="grid grid-cols-2 gap-1 bg-slate-100 p-0.5 rounded">
           {(
             [
-              { id: 'bottom-left', label: 'Bottom-Left' },
-              { id: 'center', label: 'Plate Center' },
+              { id: 'bottom-left', label: 'Stock Bottom-Left' },
+              { id: 'center', label: 'Stock Center' },
             ] as const
           ).map((opt) => (
             <button
@@ -691,7 +842,7 @@ export function RightInspector({
           ))}
         </div>
         <p className="text-[11px] text-slate-500 leading-relaxed">
-          Bed travel: {MAKERA_Z1_SPECS.workX} × {MAKERA_Z1_SPECS.workY} × {MAKERA_Z1_SPECS.workZ} mm. Max {MAKERA_Z1_SPECS.maxRpm.toLocaleString()} RPM ({MAKERA_Z1_SPECS.spindleWatts}W).
+          Work zero is always relative to the stock blank. Bed travel: {MAKERA_Z1_SPECS.workX} × {MAKERA_Z1_SPECS.workY} × {MAKERA_Z1_SPECS.workZ} mm. Max {MAKERA_Z1_SPECS.maxRpm.toLocaleString()} RPM ({MAKERA_Z1_SPECS.spindleWatts}W).
         </p>
       </section>
     </aside>

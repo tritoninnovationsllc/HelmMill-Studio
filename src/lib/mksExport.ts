@@ -12,6 +12,7 @@ import { buildToolpaths, getAllEngravingPolylines, isInTab } from './camEngine';
 import {
   circlePoints,
   getMountingHoles,
+  getStockPlacement,
   getSwitchCutoutBounds,
   polylineLength,
   round3,
@@ -456,6 +457,7 @@ function build3dToolpathLines(
     curZ = tz;
   };
 
+  const stock = getStockPlacement(plate, cam);
   for (const seg of segs) {
     if (seg.points.length === 0) continue;
     const isEngrave = seg.kind === 'engrave';
@@ -466,8 +468,8 @@ function build3dToolpathLines(
     const tabZ = seg.hasTabs ? -round3(Math.max(0.2, totalDepth - cam.tabHeight)) : -totalDepth;
 
     const toMks = (p: { x: number; y: number }) => ({
-      x: round3(p.x),
-      y: round3(plate.height - p.y),
+      x: round3(stock.offsetX + p.x),
+      y: round3(stock.offsetY + (plate.height - p.y)),
     });
 
     const start = toMks(seg.points[0]);
@@ -650,11 +652,21 @@ function getSaveDateInt(): number {
   return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
 }
 
-function toMakeraPoints(pts: Polyline, plateHeight: number): Array<[number, number]> {
-  return pts.map((p) => [p.x, plateHeight - p.y]);
+function toMakeraPoints(
+  pts: Polyline,
+  plateHeight: number,
+  offsetX: number,
+  offsetY: number
+): Array<[number, number]> {
+  return pts.map((p) => [offsetX + p.x, offsetY + (plateHeight - p.y)]);
 }
 
-function buildPanelLayers(plate: PlateConfig, switches: SwitchElement[]): MksLayerSpec[] {
+function buildPanelLayers(
+  plate: PlateConfig,
+  switches: SwitchElement[],
+  offsetX: number,
+  offsetY: number
+): MksLayerSpec[] {
   const layers: MksLayerSpec[] = [];
 
   // 1. Engraving vectors (border, header title, switch labels & frames)
@@ -662,7 +674,11 @@ function buildPanelLayers(plate: PlateConfig, switches: SwitchElement[]): MksLay
   const engraveColor = '#d97706';
   const engraveNodes: MksNode[] = [];
   for (const item of engravingItems) {
-    const node = createPolylineNode(toMakeraPoints(item.polyline, plate.height), engraveColor, false);
+    const node = createPolylineNode(
+      toMakeraPoints(item.polyline, plate.height, offsetX, offsetY),
+      engraveColor,
+      false
+    );
     if (node) engraveNodes.push(node);
   }
   if (engraveNodes.length > 0) {
@@ -680,7 +696,11 @@ function buildPanelLayers(plate: PlateConfig, switches: SwitchElement[]): MksLay
             const { w, h, r } = getSwitchCutoutBounds(sw);
             return roundedRectPoints(sw.x, sw.y, w, h, r, 10);
           })();
-    const node = createPolylineNode(toMakeraPoints(pts, plate.height), cutoutColor, true);
+    const node = createPolylineNode(
+      toMakeraPoints(pts, plate.height, offsetX, offsetY),
+      cutoutColor,
+      true
+    );
     if (node) cutoutNodes.push(node);
   }
   if (cutoutNodes.length > 0) {
@@ -693,7 +713,11 @@ function buildPanelLayers(plate: PlateConfig, switches: SwitchElement[]): MksLay
   const mountNodes: MksNode[] = [];
   for (const hole of mountingHoles) {
     const pts = circlePoints(hole.x, hole.y, plate.mountingHoleDiameter, 40);
-    const node = createPolylineNode(toMakeraPoints(pts, plate.height), mountColor, true);
+    const node = createPolylineNode(
+      toMakeraPoints(pts, plate.height, offsetX, offsetY),
+      mountColor,
+      true
+    );
     if (node) mountNodes.push(node);
   }
   if (mountNodes.length > 0) {
@@ -710,7 +734,11 @@ function buildPanelLayers(plate: PlateConfig, switches: SwitchElement[]): MksLay
     plate.cornerRadius,
     12
   );
-  const perimNode = createPolylineNode(toMakeraPoints(outlinePts, plate.height), perimColor, true);
+  const perimNode = createPolylineNode(
+    toMakeraPoints(outlinePts, plate.height, offsetX, offsetY),
+    perimColor,
+    true
+  );
   if (perimNode) {
     layers.push({ id: 'perimeter', name: 'Perimeter', colorHex: perimColor, nodes: [perimNode] });
   }
@@ -845,9 +873,14 @@ function buildMakeraToolpaths(
 }
 
 /** Render a crisp 480x360 PNG preview thumbnail for Makera Studio's project browser. */
-async function renderThumbnailPng(plate: PlateConfig, switches: SwitchElement[]): Promise<Uint8Array | null> {
+async function renderThumbnailPng(
+  plate: PlateConfig,
+  switches: SwitchElement[],
+  cam: CamSettings
+): Promise<Uint8Array | null> {
   if (typeof document === 'undefined') return null;
   try {
+    const stock = getStockPlacement(plate, cam);
     const canvasW = 480;
     const canvasH = 360;
     const pad = 28;
@@ -860,14 +893,38 @@ async function renderThumbnailPng(plate: PlateConfig, switches: SwitchElement[])
     ctx.fillStyle = '#eef2f6';
     ctx.fillRect(0, 0, canvasW, canvasH);
 
+    const minX = Math.min(0, stock.svgX);
+    const minY = Math.min(0, stock.svgY);
+    const maxX = Math.max(plate.width, stock.svgX + stock.stockWidth);
+    const maxY = Math.max(plate.height, stock.svgY + stock.stockHeight);
+    const spanW = Math.max(1, maxX - minX);
+    const spanH = Math.max(1, maxY - minY);
+
     const scale = Math.min(
-      (canvasW - pad * 2) / Math.max(1, plate.width),
-      (canvasH - pad * 2) / Math.max(1, plate.height)
+      (canvasW - pad * 2) / spanW,
+      (canvasH - pad * 2) / spanH
     );
-    const ox = (canvasW - plate.width * scale) / 2;
-    const oy = (canvasH - plate.height * scale) / 2;
+    const ox = (canvasW - spanW * scale) / 2 - minX * scale;
+    const oy = (canvasH - spanH * scale) / 2 - minY * scale;
     const tx = (x: number) => ox + x * scale;
     const ty = (y: number) => oy + y * scale;
+
+    // Show dashed stock outline behind the plate when stock differs from panel
+    if (
+      Math.abs(stock.stockWidth - plate.width) > 0.05 ||
+      Math.abs(stock.stockHeight - plate.height) > 0.05 ||
+      Math.abs(stock.offsetX) > 0.05 ||
+      Math.abs(stock.offsetY) > 0.05
+    ) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.35)';
+      ctx.fillRect(tx(stock.svgX), ty(stock.svgY), stock.stockWidth * scale, stock.stockHeight * scale);
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(tx(stock.svgX), ty(stock.svgY), stock.stockWidth * scale, stock.stockHeight * scale);
+      ctx.restore();
+    }
 
     const spec = MATERIAL_SPECS[plate.materialId] ?? MATERIAL_SPECS['black-acrylic'];
 
@@ -1101,9 +1158,10 @@ export async function generateMakeraMks(
   project: PanelProject,
   options?: { includeThumbnail?: boolean }
 ): Promise<Uint8Array> {
-  const { plate, switches } = project;
-  const L = plate.width;
-  const W = plate.height;
+  const { plate, switches, cam } = project;
+  const stock = getStockPlacement(plate, cam);
+  const L = stock.stockWidth;
+  const W = stock.stockHeight;
   const H = plate.thickness;
 
   const coordMatrix: readonly number[] = [
@@ -1114,7 +1172,7 @@ export async function generateMakeraMks(
   ];
   const coordNode = createNodeBase('Coordinate0', generateMakeraUuid(), 8, coordMatrix);
 
-  const layerSpecs = buildPanelLayers(plate, switches);
+  const layerSpecs = buildPanelLayers(plate, switches, stock.offsetX, stock.offsetY);
   const prjImages = layerSpecs.map((spec, idx) => {
     const layerNode = createNodeBase(spec.name, generateMakeraUuid(), 256, IDENTITY_MATRIX);
     layerNode.children = spec.nodes;
@@ -1232,7 +1290,7 @@ export async function generateMakeraMks(
   ];
 
   if (options?.includeThumbnail !== false) {
-    const thumb = await renderThumbnailPng(plate, switches);
+    const thumb = await renderThumbnailPng(plate, switches, cam);
     if (thumb && thumb.byteLength > 0) {
       entries.push({ name: 'prjImg.png', data: thumb });
     }

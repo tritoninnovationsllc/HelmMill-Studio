@@ -10,9 +10,9 @@ import {
 } from '../types/panel';
 import {
   analyzeLayoutIssues,
-  checkMakeraZ1Fit,
   circlePoints,
   getMountingHoles,
+  getStockPlacement,
   getSwitchCutoutBounds,
   getSwitchEngravingPolylines,
   polylineLength,
@@ -21,16 +21,20 @@ import {
 } from './geometry';
 import { textToPolylines } from './vectorFont';
 
-function toCnc(pt: Point2D, plate: PlateConfig, origin: CamSettings['origin']): Point2D {
-  if (origin === 'center') {
+function toCnc(pt: Point2D, plate: PlateConfig, cam: CamSettings): Point2D {
+  const stock = getStockPlacement(plate, cam);
+  // Stock bottom-left coordinates (mm, X right, Y up)
+  const sx = stock.offsetX + pt.x;
+  const sy = stock.offsetY + (plate.height - pt.y);
+  if (cam.origin === 'center') {
     return {
-      x: round3(pt.x - plate.width / 2),
-      y: round3(plate.height / 2 - pt.y),
+      x: round3(sx - stock.stockWidth / 2),
+      y: round3(sy - stock.stockHeight / 2),
     };
   }
   return {
-    x: round3(pt.x),
-    y: round3(plate.height - pt.y),
+    x: round3(sx),
+    y: round3(sy),
   };
 }
 
@@ -180,12 +184,18 @@ export function buildToolpaths(project: PanelProject): {
     });
   }
 
+  const stock = getStockPlacement(plate, cam);
+  const workZeroPlatePos: Point2D =
+    cam.origin === 'center'
+      ? { x: stock.svgX + stock.stockWidth / 2, y: stock.svgY + stock.stockHeight / 2 }
+      : { x: stock.svgX, y: stock.svgY + stock.stockHeight };
+
   // Compute job time and fit stats
   let totalCutDistanceMm = 0;
   let totalRapidDistanceMm = 0;
   let cutTimeMinutes = 0;
   let rapidTimeMinutes = 0;
-  let prevPos: Point2D = { x: 0, y: 0 };
+  let prevPos: Point2D = workZeroPlatePos;
   const rapidRate = 2400; // Approximate Makera Z1 rapid travel mm/min
 
   for (const seg of segments) {
@@ -204,7 +214,6 @@ export function buildToolpaths(project: PanelProject): {
     prevPos = seg.closed ? seg.points[0] : seg.points[seg.points.length - 1];
   }
 
-  const fit = checkMakeraZ1Fit(plate);
   const issues = analyzeLayoutIssues(plate, switches);
 
   return {
@@ -216,9 +225,12 @@ export function buildToolpaths(project: PanelProject): {
       engraveCount: engravingItems.length,
       cutoutCount: switches.length,
       mountingCount: cam.cutMountingHoles ? mountingHoles.length : 0,
-      fitsMakeraZ1: fit.fits,
-      exceedsX: fit.exceedsX,
-      exceedsY: fit.exceedsY,
+      fitsMakeraZ1: stock.fitsZ1,
+      exceedsX: stock.exceedsZ1X,
+      exceedsY: stock.exceedsZ1Y,
+      stockFitsPlate: stock.fitsPlate,
+      stockWidthMm: stock.stockWidth,
+      stockHeightMm: stock.stockHeight,
       minEdgeClearanceMm: round3(issues.minEdgeClearanceMm),
       overlappingCount: issues.overlappingIds.size,
       outOfBoundsCount: issues.outOfBoundsIds.size,
@@ -258,7 +270,7 @@ function appendSegmentGcode(
 
   // Single-point plunge drill (small hole <= tool diameter)
   if (pts.length === 1) {
-    const p = toCnc(pts[0], plate, cam.origin);
+    const p = toCnc(pts[0], plate, cam);
     lines.push(`G0 Z${safeZ}`);
     lines.push(`G0 X${p.x} Y${p.y}`);
     lines.push(`G1 Z${-totalDepth} F${plunge}`);
@@ -266,7 +278,7 @@ function appendSegmentGcode(
     return;
   }
 
-  const start = toCnc(pts[0], plate, cam.origin);
+  const start = toCnc(pts[0], plate, cam);
   lines.push(`G0 Z${safeZ}`);
   lines.push(`G0 X${start.x} Y${start.y}`);
 
@@ -288,7 +300,7 @@ function appendSegmentGcode(
       const segDist = Math.hypot(rawPt.x - prevPt.x, rawPt.y - prevPt.y);
       const midDist = cumDist + segDist / 2;
       const desiredZ = useTabsThisPass && isInTab(midDist, totalLen, cam.tabWidth) ? tabZ : targetZ;
-      const cp = toCnc(rawPt, plate, cam.origin);
+      const cp = toCnc(rawPt, plate, cam);
 
       if (Math.abs(desiredZ - currentZ) > 0.005) {
         lines.push(`G1 Z${desiredZ} F${plunge}`);
@@ -319,12 +331,15 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
   const engraveSegs = segments.filter((s) => s.kind === 'engrave');
   const cutSegs = segments.filter((s) => s.kind !== 'engrave');
 
+  const stock = getStockPlacement(plate, cam);
   const lines: string[] = [
     `(HelmMill Studio - Makera Z1 G-code)`,
     `(Project: ${plate.name})`,
     `(Mode: ${mode.toUpperCase()})`,
     `(Panel: ${round3(plate.width)} x ${round3(plate.height)} x ${round3(plate.thickness)} mm)`,
-    `(Work Origin: ${cam.origin === 'bottom-left' ? 'Front-Left Corner, Top of Stock' : 'Center of Plate, Top of Stock'})`,
+    `(Stock: ${round3(stock.stockWidth)} x ${round3(stock.stockHeight)} x ${round3(plate.thickness)} mm)`,
+    `(Panel Offset from Stock Bottom-Left: X${round3(stock.offsetX)} Y${round3(stock.offsetY)} mm${stock.centered ? ' [Centered]' : ''})`,
+    `(Work Origin: ${cam.origin === 'bottom-left' ? 'Bottom-Left Corner of Stock, Top Surface' : 'Center of Stock, Top Surface'})`,
     `(Generated: ${new Date().toISOString()})`,
     `G21 (Millimeters)`,
     `G90 (Absolute positioning)`,

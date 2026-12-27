@@ -139,7 +139,17 @@ export interface CamSettings {
   cutMountingHoles: boolean;
   /** Include outer perimeter cutout in G-code */
   cutPerimeter: boolean;
-  /** Origin placement: bottom-left is standard for Makera Z1 / GRBL */
+  /** Stock width (X) in mm for machining and work-zero reference */
+  stockWidth?: number;
+  /** Stock height (Y) in mm for machining and work-zero reference */
+  stockHeight?: number;
+  /** Center the finished panel automatically inside the stock */
+  stockCentered?: boolean;
+  /** Distance from stock left edge to panel left edge in mm (when not centered) */
+  stockOffsetX?: number;
+  /** Distance from stock bottom/front edge to panel bottom edge in mm (when not centered) */
+  stockOffsetY?: number;
+  /** Origin placement: always relative to the stock (never the finished panel) */
   origin: 'bottom-left' | 'center';
 }
 
@@ -222,6 +232,9 @@ export interface ComputedJobStats {
   fitsMakeraZ1: boolean;
   exceedsX: boolean;
   exceedsY: boolean;
+  stockFitsPlate: boolean;
+  stockWidthMm: number;
+  stockHeightMm: number;
   minEdgeClearanceMm: number;
   overlappingCount: number;
   outOfBoundsCount: number;

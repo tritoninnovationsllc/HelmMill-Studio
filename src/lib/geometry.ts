@@ -1,5 +1,6 @@
 import { MAKERA_Z1_SPECS } from '../data/presets';
 import {
+  CamSettings,
   PlateConfig,
   Point2D,
   Polyline,
@@ -229,6 +230,70 @@ export function getSwitchEngravingPolylines(sw: SwitchElement): {
       minY: topEdge,
       maxY: bottomEdge,
     },
+  };
+}
+
+/**
+ * Resolve stock dimensions and finished panel placement relative to the stock.
+ * Offset X is from stock left edge to panel left edge (mm).
+ * Offset Y is from stock bottom/front edge to panel bottom edge (mm).
+ */
+export function getStockPlacement(
+  plate: PlateConfig,
+  cam: CamSettings
+): {
+  stockWidth: number;
+  stockHeight: number;
+  centered: boolean;
+  offsetX: number;
+  offsetY: number;
+  /** Stock rectangle left/top coordinates in plate-local SVG space (origin top-left of plate) */
+  svgX: number;
+  svgY: number;
+  marginRight: number;
+  marginTop: number;
+  fitsPlate: boolean;
+  exceedsZ1X: boolean;
+  exceedsZ1Y: boolean;
+  fitsZ1: boolean;
+} {
+  const stockWidth = round3(Math.max(1, cam.stockWidth ?? plate.width));
+  const stockHeight = round3(Math.max(1, cam.stockHeight ?? plate.height));
+  const centered = cam.stockCentered ?? true;
+  const offsetX = centered
+    ? round3((stockWidth - plate.width) / 2)
+    : round3(cam.stockOffsetX ?? 0);
+  const offsetY = centered
+    ? round3((stockHeight - plate.height) / 2)
+    : round3(cam.stockOffsetY ?? 0);
+
+  const marginRight = round3(stockWidth - offsetX - plate.width);
+  const marginTop = round3(stockHeight - offsetY - plate.height);
+  const svgX = round3(-offsetX);
+  const svgY = round3(offsetY + plate.height - stockHeight);
+  const fitsPlate =
+    offsetX >= -0.001 &&
+    offsetY >= -0.001 &&
+    marginRight >= -0.001 &&
+    marginTop >= -0.001;
+
+  const exceedsZ1X = Math.max(stockWidth, plate.width) > MAKERA_Z1_SPECS.workX;
+  const exceedsZ1Y = Math.max(stockHeight, plate.height) > MAKERA_Z1_SPECS.workY;
+
+  return {
+    stockWidth,
+    stockHeight,
+    centered,
+    offsetX,
+    offsetY,
+    svgX,
+    svgY,
+    marginRight,
+    marginTop,
+    fitsPlate,
+    exceedsZ1X,
+    exceedsZ1Y,
+    fitsZ1: !exceedsZ1X && !exceedsZ1Y,
   };
 }
 

@@ -18,6 +18,7 @@ import {
   analyzeLayoutIssues,
   formatDim,
   getMountingHoles,
+  getStockPlacement,
   getSwitchCutoutBounds,
   getSwitchEngravingPolylines,
   polylineLength,
@@ -123,13 +124,15 @@ export function DraftingCanvas({
     return () => ro.disconnect();
   }, []);
 
+  const stock = useMemo(() => getStockPlacement(plate, cam), [plate, cam]);
+
   const fitZoom = useMemo(() => {
-    const targetW = Math.max(plate.width, MAKERA_Z1_SPECS.workX) + 56;
-    const targetH = Math.max(plate.height, MAKERA_Z1_SPECS.workY) + 56;
+    const targetW = Math.max(plate.width, stock.stockWidth, MAKERA_Z1_SPECS.workX) + 56;
+    const targetH = Math.max(plate.height, stock.stockHeight, MAKERA_Z1_SPECS.workY) + 56;
     const zx = (viewportSize.w * 0.88) / targetW;
     const zy = (viewportSize.h * 0.82) / targetH;
     return Math.max(1.2, Math.min(8, Math.min(zx, zy)));
-  }, [viewportSize.w, viewportSize.h, plate.width, plate.height]);
+  }, [viewportSize.w, viewportSize.h, plate.width, plate.height, stock.stockWidth, stock.stockHeight]);
 
   const effectiveScale = fitZoom * zoom; // px per mm
 
@@ -345,20 +348,28 @@ export function DraftingCanvas({
     ).polylines;
   }, [plate]);
 
-  // SVG coordinate transform placing plate center at viewport center
-  const originOffsetX = viewportSize.w / 2 + pan.x - (plate.width / 2) * effectiveScale;
-  const originOffsetY = viewportSize.h / 2 + pan.y - (plate.height / 2) * effectiveScale;
+  // SVG coordinate transform placing stock center (or plate center) in viewport center
+  const focusCenterX = stock.svgX + stock.stockWidth / 2;
+  const focusCenterY = stock.svgY + stock.stockHeight / 2;
+  const originOffsetX = viewportSize.w / 2 + pan.x - focusCenterX * effectiveScale;
+  const originOffsetY = viewportSize.h / 2 + pan.y - focusCenterY * effectiveScale;
 
-  // Makera Z1 200x200mm work envelope centered relative to plate
-  const bedX = (plate.width - MAKERA_Z1_SPECS.workX) / 2;
-  const bedY = (plate.height - MAKERA_Z1_SPECS.workY) / 2;
-  const bedFits =
-    plate.width <= MAKERA_Z1_SPECS.workX && plate.height <= MAKERA_Z1_SPECS.workY;
+  // Makera Z1 200x200mm work envelope centered relative to the stock
+  const bedX = stock.svgX + (stock.stockWidth - MAKERA_Z1_SPECS.workX) / 2;
+  const bedY = stock.svgY + (stock.stockHeight - MAKERA_Z1_SPECS.workY) / 2;
+  const bedFits = stock.fitsZ1;
+
+  // Work zero is ALWAYS relative to the stock, never the finished panel
+  const workZeroX = cam.origin === 'center' ? stock.svgX + stock.stockWidth / 2 : stock.svgX;
+  const workZeroY =
+    cam.origin === 'center'
+      ? stock.svgY + stock.stockHeight / 2
+      : stock.svgY + stock.stockHeight;
 
   const rapidSegments = useMemo(() => {
     if (!isToolpaths || segments.length === 0) return [];
     const list: Array<{ from: Point2D; to: Point2D }> = [];
-    let prev: Point2D = { x: 0, y: plate.height };
+    let prev: Point2D = { x: workZeroX, y: workZeroY };
     for (const seg of segments) {
       const start = seg.points[0];
       if (start) {
@@ -367,7 +378,7 @@ export function DraftingCanvas({
       }
     }
     return list;
-  }, [isToolpaths, segments, plate.height]);
+  }, [isToolpaths, segments, workZeroX, workZeroY]);
 
   // Subtle top/left coordinate ruler ticks
   const rulerStepMm = effectiveScale >= 4 ? 10 : effectiveScale >= 2 ? 20 : 25;
@@ -621,25 +632,98 @@ export function DraftingCanvas({
             </text>
           </g>
 
-          {/* Work Origin Crosshair */}
-          <g>
+          {/* Stock Outline (prominent on Toolpaths tab, showing finished panel placement inside stock) */}
+          {isToolpaths && (
+            <g pointerEvents="none">
+              <rect
+                x={stock.svgX}
+                y={stock.svgY}
+                width={stock.stockWidth}
+                height={stock.stockHeight}
+                fill={stock.fitsPlate ? '#cbd5e1' : '#fde68a'}
+                fillOpacity={stock.fitsPlate ? 0.28 : 0.22}
+                stroke={stock.fitsPlate ? '#334155' : '#d97706'}
+                strokeWidth={1.6 * strokeInv}
+                strokeDasharray={`${6 * strokeInv} ${3 * strokeInv}`}
+              />
+              <text
+                x={stock.svgX + 4 * strokeInv}
+                y={stock.svgY + 12 * strokeInv}
+                fill={stock.fitsPlate ? '#334155' : '#b45309'}
+                fontSize={9.5 * strokeInv}
+                fontFamily="IBM Plex Mono, monospace"
+                fontWeight={600}
+              >
+                STOCK · {formatDim(stock.stockWidth, unit)} × {formatDim(stock.stockHeight, unit)}
+              </text>
+
+              {/* Left X offset callout */}
+              {stock.offsetX > 0.5 && (
+                <g>
+                  <line
+                    x1={stock.svgX}
+                    y1={plate.height / 2}
+                    x2={0}
+                    y2={plate.height / 2}
+                    stroke="#475569"
+                    strokeWidth={0.9 * strokeInv}
+                  />
+                  <text
+                    x={stock.svgX / 2}
+                    y={plate.height / 2 - 4 * strokeInv}
+                    textAnchor="middle"
+                    fill="#334155"
+                    fontSize={8.5 * strokeInv}
+                    fontFamily="IBM Plex Mono, monospace"
+                  >
+                    X {formatDim(stock.offsetX, unit)}
+                  </text>
+                </g>
+              )}
+
+              {/* Bottom Y offset callout */}
+              {stock.offsetY > 0.5 && (
+                <g>
+                  <line
+                    x1={plate.width / 2}
+                    y1={plate.height}
+                    x2={plate.width / 2}
+                    y2={stock.svgY + stock.stockHeight}
+                    stroke="#475569"
+                    strokeWidth={0.9 * strokeInv}
+                  />
+                  <text
+                    x={plate.width / 2 + 4 * strokeInv}
+                    y={plate.height + stock.offsetY / 2 + 3 * strokeInv}
+                    fill="#334155"
+                    fontSize={8.5 * strokeInv}
+                    fontFamily="IBM Plex Mono, monospace"
+                  >
+                    Y {formatDim(stock.offsetY, unit)}
+                  </text>
+                </g>
+              )}
+            </g>
+          )}
+
+          {/* Work Origin Crosshair (always relative to the stock) */}
+          <g pointerEvents="none">
             {(() => {
-              const ox = cam.origin === 'center' ? plate.width / 2 : 0;
-              const oy = cam.origin === 'center' ? plate.height / 2 : plate.height;
               const r = 6 * strokeInv;
               return (
-                <g transform={`translate(${ox}, ${oy})`}>
-                  <circle cx={0} cy={0} r={r} fill="none" stroke="#0369a1" strokeWidth={1.2 * strokeInv} />
-                  <line x1={-r * 1.6} y1={0} x2={r * 1.6} y2={0} stroke="#0369a1" strokeWidth={1 * strokeInv} />
-                  <line x1={0} y1={-r * 1.6} x2={0} y2={r * 1.6} stroke="#0369a1" strokeWidth={1 * strokeInv} />
+                <g transform={`translate(${workZeroX}, ${workZeroY})`}>
+                  <circle cx={0} cy={0} r={r} fill="none" stroke="#0369a1" strokeWidth={1.3 * strokeInv} />
+                  <line x1={-r * 1.6} y1={0} x2={r * 1.6} y2={0} stroke="#0369a1" strokeWidth={1.1 * strokeInv} />
+                  <line x1={0} y1={-r * 1.6} x2={0} y2={r * 1.6} stroke="#0369a1" strokeWidth={1.1 * strokeInv} />
                   <text
                     x={r + 4 * strokeInv}
                     y={r + 6 * strokeInv}
                     fill="#0369a1"
                     fontSize={9.5 * strokeInv}
                     fontFamily="IBM Plex Mono, monospace"
+                    fontWeight={600}
                   >
-                    X0,Y0
+                    X0,Y0 (Stock)
                   </text>
                 </g>
               );
@@ -1187,6 +1271,9 @@ export function DraftingCanvas({
               {Math.round(simProgress * 100)}%
             </span>
             <span className="hidden lg:inline-flex items-center gap-3 pl-2 border-l border-slate-200 text-[11px] text-slate-600 whitespace-nowrap">
+              <span className="flex items-center gap-1">
+                <i className="w-2.5 border-t-2 border-dashed border-slate-700 inline-block" /> Stock
+              </span>
               <span className="flex items-center gap-1">
                 <i className="w-2.5 h-0.5 bg-amber-600 inline-block" /> Engrave
               </span>

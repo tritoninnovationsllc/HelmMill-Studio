@@ -331,6 +331,11 @@ export const DEFAULT_CAM_SETTINGS: CamSettings = {
   tabHeight: 0.8,
   cutMountingHoles: true,
   cutPerimeter: true,
+  stockWidth: 200,
+  stockHeight: 150,
+  stockCentered: true,
+  stockOffsetX: 0,
+  stockOffsetY: 0,
   origin: 'bottom-left',
 };
 
