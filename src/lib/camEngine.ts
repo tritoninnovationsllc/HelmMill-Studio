@@ -227,7 +227,7 @@ export function buildToolpaths(project: PanelProject): {
 }
 
 /** Check if a cumulative distance along a perimeter falls inside one of 4 holding tabs */
-function isInTab(dist: number, totalLen: number, tabWidth: number): boolean {
+export function isInTab(dist: number, totalLen: number, tabWidth: number): boolean {
   if (totalLen < tabWidth * 8) return false;
   const fractions = [0.125, 0.375, 0.625, 0.875];
   const half = tabWidth / 2;

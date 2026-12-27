@@ -1,10 +1,20 @@
 import { MATERIAL_SPECS } from '../data/presets';
-import { MaterialId, PanelProject, PlateConfig, Polyline, SwitchElement } from '../types/panel';
-import { getAllEngravingPolylines } from './camEngine';
+import {
+  CamSettings,
+  MaterialId,
+  PanelProject,
+  PlateConfig,
+  Polyline,
+  SwitchElement,
+  ToolpathSegment,
+} from '../types/panel';
+import { buildToolpaths, getAllEngravingPolylines, isInTab } from './camEngine';
 import {
   circlePoints,
   getMountingHoles,
   getSwitchCutoutBounds,
+  polylineLength,
+  round3,
   roundedRectPoints,
 } from './geometry';
 
@@ -76,9 +86,58 @@ interface MksNode {
 }
 
 interface MksLayerSpec {
+  id: 'engrave' | 'cutout' | 'mounting' | 'perimeter';
   name: string;
   colorHex: string;
   nodes: MksNode[];
+}
+
+interface ColoredLineSegment {
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+interface MksPrjTool {
+  diameter: number;
+  feedrate: number;
+  halfAngle?: number;
+  spindleSpeed: number;
+  stepDown: number;
+  tipDiameter?: number;
+  toolName: string;
+  toolNumber: number;
+  toolType: number;
+}
+
+interface MksPrjToolpath {
+  contourPosition: number;
+  depth: {
+    endDepth: number;
+    startDepth: number;
+  };
+  emPathState: number;
+  enablestartposition: boolean;
+  gcodemeshuuidmap: Record<string, string[]>;
+  id: number;
+  nSelectObjCount: number;
+  pathName: string;
+  processingTime: number;
+  safe: {
+    safeZ: number;
+    startX: number;
+    startY: number;
+    startZ: number;
+  };
+  selectedmeshes: string[];
+  tools: MksPrjTool[];
+  type: number;
 }
 
 interface ZipEntry {
@@ -278,6 +337,194 @@ function createPolylineNode(
   return node;
 }
 
+/**
+ * Create a scene_v3 toolpath node (type 4, GCodeGeometry, GCodeMaterial) in axisItems.
+ * Rapid moves use red vertices (r = 1), matching Makera Studio's convention.
+ */
+function createToolpathNode(
+  segments: ColoredLineSegment[],
+  materialColor: [number, number, number]
+): MksNode | null {
+  if (segments.length === 0) return null;
+
+  const vertexCount = segments.length * 2;
+  const posBuf = new ArrayBuffer(vertexCount * 12);
+  const posView = new DataView(posBuf);
+  const nrmBuf = new ArrayBuffer(vertexCount * 12);
+  const nrmView = new DataView(nrmBuf);
+  const uvBuf = new ArrayBuffer(vertexCount * 8);
+  const colBuf = new ArrayBuffer(vertexCount * 12);
+  const colView = new DataView(colBuf);
+  const idxBuf = new ArrayBuffer(vertexCount * 4);
+  const idxView = new DataView(idxBuf);
+  const gcodeBuf = new ArrayBuffer(vertexCount * 4);
+  const gcodeView = new DataView(gcodeBuf);
+
+  for (let s = 0; s < segments.length; s++) {
+    const seg = segments[s];
+    const pts: Array<[number, number, number]> = [
+      [seg.ax, seg.ay, seg.az],
+      [seg.bx, seg.by, seg.bz],
+    ];
+    for (let k = 0; k < 2; k++) {
+      const vi = s * 2 + k;
+      const off12 = vi * 12;
+      posView.setFloat32(off12, pts[k][0], true);
+      posView.setFloat32(off12 + 4, pts[k][1], true);
+      posView.setFloat32(off12 + 8, pts[k][2], true);
+
+      nrmView.setFloat32(off12, 0, true);
+      nrmView.setFloat32(off12 + 4, 1, true);
+      nrmView.setFloat32(off12 + 8, 0, true);
+
+      colView.setFloat32(off12, seg.r, true);
+      colView.setFloat32(off12 + 4, seg.g, true);
+      colView.setFloat32(off12 + 8, seg.b, true);
+
+      idxView.setUint32(vi * 4, vi, true);
+      // Observed Makera Studio layout: first vertex flag is 1, remaining are 0.
+      gcodeView.setInt32(vi * 4, vi === 0 ? 1 : 0, true);
+    }
+  }
+
+  const uuid = generateMakeraUuid();
+  const node = createNodeBase('gcode_polyline', uuid, 4, IDENTITY_MATRIX);
+  node.geometry = {
+    mode: 1,
+    positions: new Uint8Array(posBuf),
+    normals: new Uint8Array(nrmBuf),
+    uvs: new Uint8Array(uvBuf),
+    colors: new Uint8Array(colBuf),
+    indices: new Uint8Array(idxBuf),
+    className: 'GCodeGeometry',
+    gcodeData: new Uint8Array(gcodeBuf),
+    flag: false,
+    extra: new Uint8Array(0),
+  };
+  node.material = {
+    name: 'GCodeMaterial',
+    color: materialColor,
+    color2: materialColor,
+  };
+  return node;
+}
+
+/**
+ * Convert ordered HelmMill ToolpathSegments into 3D multi-pass Makera toolpath
+ * line segments (with red rapid moves at safeZ and holding tabs on the perimeter).
+ */
+function build3dToolpathLines(
+  segs: ToolpathSegment[],
+  plate: PlateConfig,
+  cam: CamSettings,
+  cutColor: [number, number, number]
+): { lines: ColoredLineSegment[]; estimatedSeconds: number } {
+  const lines: ColoredLineSegment[] = [];
+  const safeZ = round3(Math.max(1, cam.safeZ));
+  const rapidRate = 2400; // mm/min approximate Makera Z1 rapid travel
+  let cutMinutes = 0;
+  let rapidMinutes = 0;
+  let curX = 0;
+  let curY = 0;
+  let curZ = safeZ;
+
+  const pushRapid = (tx: number, ty: number, tz: number) => {
+    const dist = Math.hypot(tx - curX, ty - curY, tz - curZ);
+    if (dist < 1e-4) return;
+    lines.push({
+      ax: curX, ay: curY, az: curZ,
+      bx: tx, by: ty, bz: tz,
+      r: 1.0, g: 0.0, b: 0.0, // Red = rapid move in Makera GCodeGeometry
+    });
+    rapidMinutes += dist / rapidRate;
+    curX = tx;
+    curY = ty;
+    curZ = tz;
+  };
+
+  const pushCut = (tx: number, ty: number, tz: number, rate: number) => {
+    const dist = Math.hypot(tx - curX, ty - curY, tz - curZ);
+    if (dist < 1e-4) return;
+    lines.push({
+      ax: curX, ay: curY, az: curZ,
+      bx: tx, by: ty, bz: tz,
+      r: cutColor[0], g: cutColor[1], b: cutColor[2],
+    });
+    cutMinutes += dist / Math.max(50, rate);
+    curX = tx;
+    curY = ty;
+    curZ = tz;
+  };
+
+  for (const seg of segs) {
+    if (seg.points.length === 0) continue;
+    const isEngrave = seg.kind === 'engrave';
+    const feed = isEngrave ? cam.engraveFeed : cam.cutFeed;
+    const plunge = isEngrave ? cam.engravePlunge : cam.cutPlunge;
+    const totalDepth = round3(seg.depth);
+    const stepdown = isEngrave ? totalDepth : Math.max(0.1, cam.cutStepdown);
+    const tabZ = seg.hasTabs ? -round3(Math.max(0.2, totalDepth - cam.tabHeight)) : -totalDepth;
+
+    const toMks = (p: { x: number; y: number }) => ({
+      x: round3(p.x),
+      y: round3(plate.height - p.y),
+    });
+
+    const start = toMks(seg.points[0]);
+    pushRapid(curX, curY, safeZ);
+    pushRapid(start.x, start.y, safeZ);
+
+    // Single-point plunge drill (hole <= tool diameter)
+    if (seg.points.length === 1) {
+      pushCut(start.x, start.y, -totalDepth, plunge);
+      pushRapid(start.x, start.y, safeZ);
+      continue;
+    }
+
+    const totalLen = polylineLength(seg.points, seg.closed);
+    const passCount = Math.max(1, Math.ceil(totalDepth / stepdown));
+
+    for (let pass = 1; pass <= passCount; pass++) {
+      const targetZ = -round3(Math.min(totalDepth, pass * stepdown));
+      const useTabsThisPass = Boolean(seg.hasTabs && cam.useTabs && targetZ < tabZ);
+      pushCut(start.x, start.y, targetZ, plunge);
+
+      let cumDist = 0;
+      let prevRaw = seg.points[0];
+      let currentZ = targetZ;
+
+      const walkList = seg.closed ? [...seg.points.slice(1), seg.points[0]] : seg.points.slice(1);
+      for (const rawPt of walkList) {
+        const segDist = Math.hypot(rawPt.x - prevRaw.x, rawPt.y - prevRaw.y);
+        const midDist = cumDist + segDist / 2;
+        const desiredZ =
+          useTabsThisPass && isInTab(midDist, totalLen, cam.tabWidth) ? tabZ : targetZ;
+        const mp = toMks(rawPt);
+
+        if (Math.abs(desiredZ - currentZ) > 0.005) {
+          pushCut(curX, curY, desiredZ, plunge);
+          currentZ = desiredZ;
+        }
+        pushCut(mp.x, mp.y, currentZ, feed);
+        cumDist += segDist;
+        prevRaw = rawPt;
+      }
+
+      if (!seg.closed && pass < passCount) {
+        pushRapid(curX, curY, safeZ);
+        pushRapid(start.x, start.y, safeZ);
+      }
+    }
+
+    pushRapid(curX, curY, safeZ);
+  }
+
+  return {
+    lines,
+    estimatedSeconds: Math.max(1, Math.round((cutMinutes + rapidMinutes) * 60)),
+  };
+}
+
 function writeNode(w: BinaryWriter, node: MksNode): void {
   if (!node.name || !node.uuid) {
     throw new Error('Makera scene node name and uuid must not be empty.');
@@ -419,7 +666,7 @@ function buildPanelLayers(plate: PlateConfig, switches: SwitchElement[]): MksLay
     if (node) engraveNodes.push(node);
   }
   if (engraveNodes.length > 0) {
-    layers.push({ name: 'Engraving', colorHex: engraveColor, nodes: engraveNodes });
+    layers.push({ id: 'engrave', name: 'Engraving', colorHex: engraveColor, nodes: engraveNodes });
   }
 
   // 2. Switch cutouts (closed rocker rounded rects & circles)
@@ -437,7 +684,7 @@ function buildPanelLayers(plate: PlateConfig, switches: SwitchElement[]): MksLay
     if (node) cutoutNodes.push(node);
   }
   if (cutoutNodes.length > 0) {
-    layers.push({ name: 'Cutouts', colorHex: cutoutColor, nodes: cutoutNodes });
+    layers.push({ id: 'cutout', name: 'Cutouts', colorHex: cutoutColor, nodes: cutoutNodes });
   }
 
   // 3. Mounting holes
@@ -450,7 +697,7 @@ function buildPanelLayers(plate: PlateConfig, switches: SwitchElement[]): MksLay
     if (node) mountNodes.push(node);
   }
   if (mountNodes.length > 0) {
-    layers.push({ name: 'Mounting Holes', colorHex: mountColor, nodes: mountNodes });
+    layers.push({ id: 'mounting', name: 'Mounting Holes', colorHex: mountColor, nodes: mountNodes });
   }
 
   // 4. Outer plate perimeter
@@ -465,10 +712,136 @@ function buildPanelLayers(plate: PlateConfig, switches: SwitchElement[]): MksLay
   );
   const perimNode = createPolylineNode(toMakeraPoints(outlinePts, plate.height), perimColor, true);
   if (perimNode) {
-    layers.push({ name: 'Perimeter', colorHex: perimColor, nodes: [perimNode] });
+    layers.push({ id: 'perimeter', name: 'Perimeter', colorHex: perimColor, nodes: [perimNode] });
   }
 
   return layers;
+}
+
+/**
+ * Build Makera Studio toolpath definitions (`lstCoordinate["0"].path[]`) AND their
+ * 3D multi-pass `GCodeGeometry` nodes in `Coordinate0.axisItems`, keeping every UUID
+ * link (`selectedmeshes` and `gcodemeshuuidmap`) strictly synchronized.
+ */
+function buildMakeraToolpaths(
+  project: PanelProject,
+  layerSpecs: MksLayerSpec[]
+): { prjPaths: MksPrjToolpath[]; axisItems: MksNode[] } {
+  const { plate, cam } = project;
+  const { segments } = buildToolpaths(project);
+  const layerMap = new Map(layerSpecs.map((l) => [l.id, l]));
+  const fullCutDepth = round3(plate.thickness + Math.max(0, cam.cutThroughExtra));
+  const safeZ = round3(Math.max(1, cam.safeZ));
+  const retractZ = round3(Math.min(3, safeZ));
+
+  const engraveTool: MksPrjTool = {
+    diameter: round3(cam.engraveToolDiameter),
+    feedrate: Math.round(cam.engraveFeed),
+    halfAngle: 15,
+    spindleSpeed: Math.round(cam.engraveRpm),
+    stepDown: round3(Math.max(0.05, cam.engraveDepth)),
+    tipDiameter: round3(cam.engraveToolDiameter),
+    toolName: `${round3(cam.engraveToolDiameter)}mm V-Bit`,
+    toolNumber: 1,
+    toolType: 0,
+  };
+
+  const cutTool: MksPrjTool = {
+    diameter: round3(cam.cutToolDiameter),
+    feedrate: Math.round(cam.cutFeed),
+    spindleSpeed: Math.round(cam.cutRpm),
+    stepDown: round3(Math.max(0.1, cam.cutStepdown)),
+    toolName: `${round3(cam.cutToolDiameter)}mm Flat End`,
+    toolNumber: 2,
+    toolType: 1,
+  };
+
+  // Cutting RGB colors keep r <= 0.5 so Makera/tools treat only r = 1 vertices as rapid moves.
+  const specs: Array<{
+    kind: MksLayerSpec['id'];
+    pathName: string;
+    contourPosition: number;
+    endDepth: number;
+    tool: MksPrjTool;
+    cutColor: [number, number, number];
+  }> = [
+    {
+      kind: 'engrave',
+      pathName: 'Engraving',
+      contourPosition: 2, // on line
+      endDepth: round3(Math.max(0.05, cam.engraveDepth)),
+      tool: engraveTool,
+      cutColor: [0.32, 0.78, 0.24],
+    },
+    {
+      kind: 'cutout',
+      pathName: 'Switch Cutouts',
+      contourPosition: 1, // inside
+      endDepth: fullCutDepth,
+      tool: cutTool,
+      cutColor: [0.05, 0.56, 0.96],
+    },
+    {
+      kind: 'mounting',
+      pathName: 'Mounting Holes',
+      contourPosition: 1, // inside
+      endDepth: fullCutDepth,
+      tool: cutTool,
+      cutColor: [0.04, 0.68, 0.46],
+    },
+    {
+      kind: 'perimeter',
+      pathName: 'Plate Perimeter',
+      contourPosition: 0, // outside
+      endDepth: fullCutDepth,
+      tool: cutTool,
+      cutColor: [0.19, 0.44, 1.0],
+    },
+  ];
+
+  const prjPaths: MksPrjToolpath[] = [];
+  const axisItems: MksNode[] = [];
+
+  for (const spec of specs) {
+    const layer = layerMap.get(spec.kind);
+    const kindSegs = segments.filter((s) => s.kind === spec.kind);
+    if (!layer || layer.nodes.length === 0 || kindSegs.length === 0) continue;
+
+    const { lines, estimatedSeconds } = build3dToolpathLines(kindSegs, plate, cam, spec.cutColor);
+    const tpNode = createToolpathNode(lines, spec.cutColor);
+    const gcodeMap: Record<string, string[]> = {};
+    if (tpNode) {
+      axisItems.push(tpNode);
+      gcodeMap['0'] = [tpNode.uuid];
+    }
+
+    const selectedMeshes = layer.nodes.map((n) => n.uuid);
+    prjPaths.push({
+      contourPosition: spec.contourPosition,
+      depth: {
+        endDepth: spec.endDepth,
+        startDepth: 0,
+      },
+      emPathState: 0,
+      enablestartposition: false,
+      gcodemeshuuidmap: gcodeMap,
+      id: prjPaths.length,
+      nSelectObjCount: selectedMeshes.length,
+      pathName: spec.pathName,
+      processingTime: estimatedSeconds,
+      safe: {
+        safeZ,
+        startX: 10,
+        startY: 10,
+        startZ: retractZ,
+      },
+      selectedmeshes: selectedMeshes,
+      tools: [spec.tool],
+      type: 1, // 2D contour
+    });
+  }
+
+  return { prjPaths, axisItems };
 }
 
 /** Render a crisp 480x360 PNG preview thumbnail for Makera Studio's project browser. */
@@ -720,11 +1093,9 @@ async function createZipArchive(entries: ZipEntry[]): Promise<Uint8Array> {
 
 /**
  * Generate a Makera Studio `.mks` project container (scene_v3 + Qt-style makera.prj + prjImg.png)
- * containing stock setup, Makera Z1 machine profile, and color-coded vector layers
- * (Engraving, Cutouts, Mounting Holes, Perimeter).
- *
- * Workpiece origin matches Makera Studio's lower-left corner of stock top surface (Z = 0).
- * Toolpaths are generated inside Makera Studio after opening the file.
+ * containing stock setup, Makera Z1 machine profile, color-coded vector layers
+ * (Engraving, Cutouts, Mounting Holes, Perimeter), AND matching 2D contour toolpath definitions
+ * linked to 3D multi-pass `GCodeGeometry` nodes in `Coordinate0.axisItems`.
  */
 export async function generateMakeraMks(
   project: PanelProject,
@@ -758,6 +1129,9 @@ export async function generateMakeraMks(
       type: 1,
     };
   });
+
+  const { prjPaths, axisItems } = buildMakeraToolpaths(project, layerSpecs);
+  coordNode.axisItems = axisItems;
 
   const materialName = MAKERA_MATERIAL_NAMES[plate.materialId] ?? 'Acrylic';
 
@@ -795,7 +1169,7 @@ export async function generateMakeraMks(
           images: prjImages,
           name: 'TOP',
           originPoint: 0,
-          path: [],
+          path: prjPaths,
           pathsshow: true,
           uuid: coordNode.uuid,
         },
@@ -820,7 +1194,7 @@ export async function generateMakeraMks(
       nGraphihcessMaxNum: prjImages.length,
       nSaveDate: getSaveDateInt(),
       nSchemePageIndex: 1,
-      nToolPathesMaxNum: 0,
+      nToolPathesMaxNum: prjPaths.length,
       stModelInfo: {
         modelHeight: 0,
         modelLength: 0,

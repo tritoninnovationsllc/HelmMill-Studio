@@ -201,14 +201,14 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                       {mksBusy ? 'Building .mks Project…' : 'Makera Studio Project (.mks)'}
                     </div>
                     <div className="text-[11px] text-slate-300">
-                      Z1 stock, vector layers & preview image
+                      Z1 stock, layers, toolpaths & preview
                     </div>
                   </div>
                 </div>
                 <Download className="w-4 h-4 text-slate-200 shrink-0" />
               </button>
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                Opens directly in Makera Studio with separate Engraving, Cutouts, Mounting Holes, and Perimeter layers. Add toolpaths in Makera Studio and click Generate Toolpath.
+                Includes stock setup, Engraving, Cutouts, Mounting Holes, and Perimeter layers, plus linked 2D contour toolpaths (tools, depths, feeds, safe Z, tabs) and 3D toolpath geometry. Click Recalculate in Makera Studio to verify before running.
               </p>
               {exportError && (
                 <div className="p-2 rounded border border-red-200 bg-red-50 text-[11px] text-red-800">
