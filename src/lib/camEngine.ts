@@ -11,6 +11,7 @@ import {
 import {
   analyzeLayoutIssues,
   circlePoints,
+  getBreakerHole,
   getMountingHoles,
   getStockPlacement,
   getSwitchCutoutBounds,
@@ -135,6 +136,24 @@ export function buildToolpaths(project: PanelProject): {
         label: `Cutout ${idx + 1}: ${sw.label || 'Rocker'}`,
         points: pts,
         closed: true,
+        passes: cutPasses,
+        depth: fullCutDepth,
+      });
+    }
+
+    const breaker = getBreakerHole(sw);
+    if (breaker) {
+      const targetDia = breaker.diameter - cam.cutToolDiameter;
+      const pts =
+        targetDia > 0.25
+          ? circlePoints(breaker.x, breaker.y, targetDia, 36)
+          : [{ x: breaker.x, y: breaker.y }];
+      segments.push({
+        id: `cut-${sw.id}-breaker`,
+        kind: 'cutout',
+        label: `Breaker ${idx + 1}: ${sw.label || 'Push-to-Reset'}`,
+        points: pts,
+        closed: pts.length > 2,
         passes: cutPasses,
         depth: fullCutDepth,
       });
@@ -413,12 +432,19 @@ export function generateSvgExport(project: PanelProject): string {
       .map((p, i) => `${i === 0 ? 'M' : 'L'} ${round3(p.x)} ${round3(p.y)}`)
       .join(' ') + (closed ? ' Z' : '');
 
-  const cutoutPaths = switches.map((sw) => {
+  const cutoutPaths = switches.flatMap((sw) => {
+    const out: string[] = [];
     if (sw.shape === 'circle') {
-      return `    <circle cx="${round3(sw.x)}" cy="${round3(sw.y)}" r="${round3(sw.diameter / 2)}" />`;
+      out.push(`    <circle cx="${round3(sw.x)}" cy="${round3(sw.y)}" r="${round3(sw.diameter / 2)}" />`);
+    } else {
+      const { w, h, r } = getSwitchCutoutBounds(sw);
+      out.push(`    <path d="${toPath(roundedRectPoints(sw.x, sw.y, w, h, r, 10), true)}" />`);
     }
-    const { w, h, r } = getSwitchCutoutBounds(sw);
-    return `    <path d="${toPath(roundedRectPoints(sw.x, sw.y, w, h, r, 10), true)}" />`;
+    const breaker = getBreakerHole(sw);
+    if (breaker) {
+      out.push(`    <circle cx="${round3(breaker.x)}" cy="${round3(breaker.y)}" r="${round3(breaker.diameter / 2)}" />`);
+    }
+    return out;
   });
 
   const mountPaths = mounting.map(
@@ -515,6 +541,10 @@ export function generateDxfExport(project: PanelProject): string {
     } else {
       const { w, h, r } = getSwitchCutoutBounds(sw);
       addLineSegments(roundedRectPoints(sw.x, sw.y, w, h, r, 10), 'CUTOUTS', true);
+    }
+    const breaker = getBreakerHole(sw);
+    if (breaker) {
+      addCircle(breaker.x, breaker.y, breaker.diameter, 'CUTOUTS');
     }
   });
 

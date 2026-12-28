@@ -4,7 +4,15 @@ import {
   MARINE_LABEL_SUGGESTIONS,
   SWITCH_PRESETS,
 } from '../data/presets';
-import { fromDisplayUnit, getStockPlacement, toDisplayUnit } from '../lib/geometry';
+import {
+  DEFAULT_BREAKER_HOLE_DIAMETER,
+  fromDisplayUnit,
+  getBreakerCapDiameter,
+  getDefaultBreakerOffset,
+  getMinSafeBreakerOffset,
+  getStockPlacement,
+  toDisplayUnit,
+} from '../lib/geometry';
 import { ENGRAVING_FONTS } from '../lib/vectorFont';
 import {
   CamSettings,
@@ -240,6 +248,110 @@ export function RightInspector({
               />
             </div>
           )}
+        </section>
+
+        {/* Push-to-Reset Marine Circuit Breaker Hole */}
+        <section className="p-4 border-b border-slate-200 space-y-3">
+          {(() => {
+            const breakerOn = Boolean(selectedSwitch.breakerEnabled);
+            const defaultOffset = getDefaultBreakerOffset(selectedSwitch);
+            const minSafeOffset = getMinSafeBreakerOffset(selectedSwitch);
+            const diaMm = selectedSwitch.breakerDiameter ?? DEFAULT_BREAKER_HOLE_DIAMETER;
+            const capDiaMm = getBreakerCapDiameter(diaMm);
+            const offsetMm = Math.max(
+              minSafeOffset,
+              selectedSwitch.breakerOffset ?? defaultOffset
+            );
+            const textBelow = selectedSwitch.labelPosition !== 'above';
+            return (
+              <>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-xs font-semibold text-slate-900">
+                      Push-to-Reset Breaker
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Hole mounted below switch cutout
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={breakerOn}
+                    aria-label="Enable push-to-reset breaker hole"
+                    onClick={() =>
+                      onUpdateSwitch(selectedSwitch.id, {
+                        breakerEnabled: !breakerOn,
+                        ...(selectedSwitch.breakerOffset === undefined
+                          ? { breakerOffset: defaultOffset }
+                          : {}),
+                        ...(selectedSwitch.breakerDiameter === undefined
+                          ? { breakerDiameter: DEFAULT_BREAKER_HOLE_DIAMETER }
+                          : {}),
+                      })
+                    }
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                      breakerOn
+                        ? 'bg-sky-700 border-sky-700'
+                        : 'bg-slate-200 border-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                        breakerOn ? 'translate-x-4.5' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {breakerOn && (
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label
+                          className="block text-[11px] text-slate-600 mb-1"
+                          title="Radial center-to-center distance downward from switch cutout center to breaker hole center"
+                        >
+                          Radial Offset ({unitSuffix})
+                        </label>
+                        <NumericInput
+                          step={step}
+                          min={minDisp(minSafeOffset)}
+                          max={maxDisp(150)}
+                          value={numVal(offsetMm)}
+                          resetKey={`${swResetKey}:${minSafeOffset}`}
+                          ariaLabel={`Breaker radial offset (${unitSuffix})`}
+                          onCommit={(v) => commitNum('breakerOffset', v, minSafeOffset, 150)}
+                          className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          className="block text-[11px] text-slate-600 mb-1"
+                          title="Mounting hole diameter (default 10 mm / 3/8-24 marine breaker bushing)"
+                        >
+                          Breaker Ø ({unitSuffix})
+                        </label>
+                        <NumericInput
+                          step={fineStep}
+                          min={minDisp(3)}
+                          max={maxDisp(30)}
+                          value={numVal(diaMm)}
+                          resetKey={swResetKey}
+                          ariaLabel={`Breaker hole diameter (${unitSuffix})`}
+                          onCommit={(v) => commitNum('breakerDiameter', v, 3, 30)}
+                          className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-[10px] leading-snug text-slate-500">
+                      Min {numVal(minSafeOffset)} {unitSuffix} to clear Ø{numVal(capDiaMm)} {unitSuffix} silicone cap{textBelow ? ' & below-hole text' : ''}.
+                    </p>
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </section>
 
         {/* Engraved Label Section */}

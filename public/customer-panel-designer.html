@@ -503,6 +503,38 @@
     const w = sw.rotation === 90 ? sw.height : sw.width, h = sw.rotation === 90 ? sw.width : sw.height;
     return { w, h, r: Math.min(sw.cornerRadius, Math.min(w, h) / 2) };
   }
+  const DEFAULT_BREAKER_DIA = 10.0;
+  function getBreakerCapDia(holeDia) {
+    const d = Math.max(2, holeDia);
+    return r3(Math.max(d + 6.5, 16.5));
+  }
+  function minSafeBreakerOffset(sw) {
+    const b = switchBounds(sw);
+    const dia = Math.max(2, sw.breakerDiameter !== undefined ? sw.breakerDiameter : DEFAULT_BREAKER_DIA);
+    const capRad = getBreakerCapDia(dia) / 2;
+    const clearance = 4.0;
+    let lowest = b.h / 2;
+    if (sw.labelPosition !== 'above') {
+      const mh = Math.max(1.8, sw.labelHeight), sh = Math.max(1.6, mh * 0.65);
+      const mainTop = b.h / 2 + sw.labelOffset;
+      if (sw.label && sw.label.trim()) lowest = Math.max(lowest, mainTop + mh);
+      if (sw.subLabel && sw.subLabel.trim()) lowest = Math.max(lowest, mainTop + mh + Math.max(1.6, mh * 0.48) + sh);
+      if (sw.showUnderline && sw.label && sw.label.trim()) lowest = Math.max(lowest, b.h / 2 + sw.labelOffset * 0.52 + 0.5);
+    }
+    return r3(Math.ceil((lowest + capRad + clearance) * 2) / 2);
+  }
+  function defaultBreakerOffset(sw) {
+    return minSafeBreakerOffset(sw);
+  }
+  function getBreakerHole(sw) {
+    if (!sw.breakerEnabled) return null;
+    const diameter = Math.max(2, sw.breakerDiameter !== undefined ? sw.breakerDiameter : DEFAULT_BREAKER_DIA);
+    const capDiameter = getBreakerCapDia(diameter);
+    const minSafe = minSafeBreakerOffset(sw);
+    const requested = sw.breakerOffset !== undefined ? sw.breakerOffset : minSafe;
+    const offset = Math.max(minSafe, requested);
+    return { x: sw.x, y: sw.y + offset, diameter, capDiameter, offset, minSafe };
+  }
   function mountingHoles(plate) {
     if (plate.mountingPattern === 'none') return [];
     const d = Math.max(2, Math.min(plate.mountingInset, Math.min(plate.width, plate.height) / 3));
@@ -716,6 +748,8 @@
     switches.forEach((sw) => {
       const pts = sw.shape === 'circle' ? circlePts(sw.x, sw.y, sw.diameter, 24) : (() => { const b = switchBounds(sw); return roundedRectPts(sw.x, sw.y, b.w, b.h, b.r, 4); })();
       holes.push(ensureCw(flipY(pts)));
+      const br = getBreakerHole(sw);
+      if (br) holes.push(ensureCw(flipY(circlePts(br.x, br.y, br.diameter, 20))));
     });
     mountingHoles(plate).forEach((m) => holes.push(ensureCw(flipY(circlePts(m.x, m.y, plate.mountingHoleDiameter, 16)))));
     const sorted = [...holes].sort((a, b) => Math.max(...b.map((p) => p.x)) - Math.max(...a.map((p) => p.x)));
@@ -802,6 +836,8 @@
     state.switches.forEach((sw) => {
       if (sw.shape === 'circle') holes.push({ pts: circlePts(sw.x, sw.y, sw.diameter, 36), selected: sw.id === state.selectedId });
       else { const b = switchBounds(sw); holes.push({ pts: roundedRectPts(sw.x, sw.y, b.w, b.h, b.r, 6), selected: sw.id === state.selectedId }); }
+      const br = getBreakerHole(sw);
+      if (br) holes.push({ pts: circlePts(br.x, br.y, br.diameter, 24), selected: sw.id === state.selectedId });
     });
     mountingHoles(state.plate).forEach((m) => holes.push({ pts: circlePts(m.x, m.y, state.plate.mountingHoleDiameter, 20), mount: true }));
     holes.forEach((h) => {
@@ -874,14 +910,20 @@
     const mountSvg = mountingHoles(state.plate).map((m) => `<circle cx="${m.x}" cy="${m.y}" r="${state.plate.mountingHoleDiameter / 2}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.4" pointer-events="none" />`).join('');
     const switchesSvg = state.switches.map((sw) => {
       const b = switchBounds(sw), eng = getSwitchEngraving(sw), sel = sw.id === state.selectedId;
+      const br = getBreakerHole(sw), bRad = br ? br.diameter / 2 : 0;
       const isSwBold = sw.labelBold !== undefined ? Boolean(sw.labelBold) : Boolean(state.plate.headerBold);
-      const hitX = Math.min(sw.x - b.w / 2, eng.bounds.minX) - 2.5, hitY = Math.min(sw.y - b.h / 2, eng.bounds.minY) - 2.5;
-      const hitW = Math.max(sw.x + b.w / 2, eng.bounds.maxX) + 2.5 - hitX, hitH = Math.max(sw.y + b.h / 2, eng.bounds.maxY) + 2.5 - hitY;
+      const hitX = Math.min(sw.x - b.w / 2, eng.bounds.minX, br ? br.x - bRad : Infinity) - 2.5;
+      const hitY = Math.min(sw.y - b.h / 2, eng.bounds.minY, br ? br.y - bRad : Infinity) - 2.5;
+      const hitW = Math.max(sw.x + b.w / 2, eng.bounds.maxX, br ? br.x + bRad : -Infinity) + 2.5 - hitX;
+      const hitH = Math.max(sw.y + b.h / 2, eng.bounds.maxY, br ? br.y + bRad : -Infinity) + 2.5 - hitY;
       const hole = sw.shape === 'circle'
         ? `<circle cx="${sw.x}" cy="${sw.y}" r="${sw.diameter / 2}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.45" />`
         : `<rect x="${sw.x - b.w / 2}" y="${sw.y - b.h / 2}" width="${b.w}" height="${b.h}" rx="${b.r}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.45" />`;
+      const breakerSvg = br
+        ? `<circle cx="${br.x}" cy="${br.y}" r="${bRad}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.45" />${sel ? `<circle cx="${br.x}" cy="${br.y}" r="${br.capDiameter / 2}" fill="none" stroke="#64748b" stroke-width="${0.7 * inv}" stroke-dasharray="${2.2 * inv} ${1.8 * inv}" opacity="0.7" /><line x1="${br.x - br.capDiameter / 2 - 1.5}" y1="${br.y}" x2="${br.x + br.capDiameter / 2 + 1.5}" y2="${br.y}" stroke="#0284c7" stroke-width="${0.65 * inv}" stroke-dasharray="${2.4 * inv} ${1.8 * inv}" opacity="0.75" /><line x1="${br.x}" y1="${sw.y}" x2="${br.x}" y2="${br.y + br.capDiameter / 2 + 1.5}" stroke="#0284c7" stroke-width="${0.6 * inv}" stroke-dasharray="${2.4 * inv} ${1.8 * inv}" opacity="0.6" />` : ''}`
+        : '';
       const engPaths = eng.polylines.map((p) => `<path d="${polyToPath(p, false)}" fill="none" stroke="${mat.engrave}" stroke-width="${0.42 * (isSwBold ? 1.22 : 1)}" stroke-linecap="round" stroke-linejoin="round" />`).join('');
-      return `<g data-sw="${sw.id}" style="cursor:move;"><rect x="${hitX}" y="${hitY}" width="${hitW}" height="${hitH}" fill="${sel ? 'rgba(2,132,199,0.09)' : 'transparent'}" stroke="${sel ? '#0284c7' : 'none'}" stroke-width="${1.3 * inv}" rx="1.4" />${hole}<g pointer-events="none">${engPaths}</g></g>`;
+      return `<g data-sw="${sw.id}" style="cursor:move;"><rect x="${hitX}" y="${hitY}" width="${hitW}" height="${hitH}" fill="${sel ? 'rgba(2,132,199,0.09)' : 'transparent'}" stroke="${sel ? '#0284c7' : 'none'}" stroke-width="${1.3 * inv}" rx="1.4" />${hole}${breakerSvg}<g pointer-events="none">${engPaths}</g></g>`;
     }).join('');
     const defs2d = `<defs><pattern id="teak-tex" width="48" height="10" patternUnits="userSpaceOnUse"><path d="M0 2 Q12 1.2 24 2 T48 2" fill="none" stroke="#3b200c" stroke-opacity="0.22" stroke-width="0.7" /><path d="M0 5 Q16 5.9 32 5 T48 5" fill="none" stroke="#d8a26a" stroke-opacity="0.18" stroke-width="0.6" /><path d="M0 8 Q14 7.3 28 8 T48 8" fill="none" stroke="#3b200c" stroke-opacity="0.18" stroke-width="0.55" /></pattern><pattern id="brushed-tex" width="24" height="4" patternUnits="userSpaceOnUse"><line x1="0" y1="1" x2="24" y2="1" stroke="#fff" stroke-opacity="0.16" stroke-width="0.5" /><line x1="0" y1="3" x2="24" y2="3" stroke="#000" stroke-opacity="0.06" stroke-width="0.5" /></pattern></defs>`;
     const texOverlay = mat.id === 'teak-wood'
@@ -979,9 +1021,21 @@
     const isIn = state.unit === 'in';
     const medStep = isIn ? 0.02 : 0.5;
     const fineStep = isIn ? 0.01 : 0.1;
-    host.innerHTML = `<div class="section" style="display:flex;align-items:center;justify-content:space-between;"><div><div class="section-title">${sw.shape === 'rocker' ? 'Rocker Switch' : 'Circular Switch'}</div><div class="hint mono">${sw.shape === 'circle' ? 'Ø ' + dispVal(sw.diameter) : dispVal(sw.width) + ' × ' + dispVal(sw.height)} ${state.unit}</div></div><div style="display:flex;gap:4px;"><button class="btn-secondary" id="dupSwBtn" type="button" style="padding:4px 8px;">Copy</button><button class="btn-secondary btn-danger" id="delSwBtn" type="button" style="padding:4px 8px;">Delete</button></div></div><div class="section" style="display:flex;flex-direction:column;gap:8px;"><div class="seg-group"><button class="seg-btn ${sw.shape === 'rocker' ? 'active' : ''}" data-shape="rocker" type="button">Rectangular</button><button class="seg-btn ${sw.shape === 'circle' ? 'active' : ''}" data-shape="circle" type="button">Circular</button></div><div><label class="field">Switch Size Preset</label><select id="swPreset">${presets.map((p) => `<option value="${p.id}" ${p.id === sw.presetId ? 'selected' : ''}>${p.name}</option>`).join('')}</select></div><div class="grid-2"><div><label class="field">Center X (${state.unit})</label><input type="number" step="${medStep}" id="swX" value="${dispVal(sw.x)}" /></div><div><label class="field">Center Y (${state.unit})</label><input type="number" step="${medStep}" id="swY" value="${dispVal(sw.y)}" /></div></div>${sw.shape === 'rocker' ? `<div class="grid-3"><div><label class="field">W (${state.unit})</label><input type="number" step="${fineStep}" id="swW" value="${dispVal(sw.width)}" /></div><div><label class="field">H (${state.unit})</label><input type="number" step="${fineStep}" id="swH" value="${dispVal(sw.height)}" /></div><div><label class="field">R (${state.unit})</label><input type="number" step="${fineStep}" id="swR" value="${dispVal(sw.cornerRadius)}" /></div></div><button class="btn-secondary" id="rotSwBtn" type="button">Rotate 90° (${sw.rotation === 0 ? 'Vertical' : 'Horizontal'})</button>` : `<div><label class="field">Hole Diameter (${state.unit})</label><input type="number" step="${fineStep}" id="swDia" value="${dispVal(sw.diameter)}" /></div>`}</div><div class="section" style="display:flex;flex-direction:column;gap:8px;"><div class="section-title">Engraved Label</div><div><label class="field">Function Text</label><input type="text" id="swLabel" class="mono" style="text-transform:uppercase;" value="${(sw.label || '').replace(/"/g, '&quot;')}" placeholder="e.g. NAV LTS" /></div><div><label class="field">Sub-Label (Optional)</label><input type="text" id="swSub" class="mono" style="text-transform:uppercase;" value="${(sw.subLabel || '').replace(/"/g, '&quot;')}" placeholder="e.g. 15A" /></div><div><label class="field" for="swFont">Text Font</label><select id="swFont">${ENGRAVING_FONTS.map((f) => `<option value="${f.id}" ${f.id === swFont ? 'selected' : ''}>${f.name}</option>`).join('')}</select></div><div class="check-row"><span>Bold text</span><button type="button" role="switch" aria-checked="${swBold}" aria-label="Bold text" class="toggle-switch ${swBold ? 'on' : ''}" id="swBold"></button></div><div class="seg-group"><button class="seg-btn ${sw.labelPosition !== 'above' ? 'active' : ''}" data-lpos="below" type="button">Below Hole</button><button class="seg-btn ${sw.labelPosition === 'above' ? 'active' : ''}" data-lpos="above" type="button">Above Hole</button></div><div class="grid-2"><div><label class="field">Text Size (${state.unit})</label><input type="number" step="${fineStep}" id="swLH" value="${dispVal(sw.labelHeight)}" /></div><div><label class="field">Gap (${state.unit})</label><input type="number" step="${fineStep}" id="swLO" value="${dispVal(sw.labelOffset)}" /></div></div><label class="check-row"><span>Divider rule under hole</span><input type="checkbox" id="swUnder" ${sw.showUnderline ? 'checked' : ''} /></label><label class="check-row"><span>Outline frame</span><input type="checkbox" id="swFrame" ${sw.showFrame ? 'checked' : ''} /></label><button class="btn-secondary" id="matchLabelAllBtn" type="button" style="font-size:11px;padding:6px 8px;">Match font, bold, size &amp; gap across all</button><div><div class="hint">Quick Marine Functions</div><div class="quick-labels">${MARINE_LABELS.map((l) => `<button type="button" class="chip-btn ${sw.label.toUpperCase() === l ? 'active' : ''}" data-ql="${l}">${l}</button>`).join('')}</div></div></div>`;
+    const brOn = Boolean(sw.breakerEnabled);
+    const brDia = sw.breakerDiameter !== undefined ? sw.breakerDiameter : DEFAULT_BREAKER_DIA;
+    const brCapDia = getBreakerCapDia(brDia);
+    const brMinSafe = minSafeBreakerOffset(sw);
+    const brOffset = Math.max(brMinSafe, sw.breakerOffset !== undefined ? sw.breakerOffset : brMinSafe);
+    const textBelow = sw.labelPosition !== 'above';
+    const brSection = `<div class="section" style="display:flex;flex-direction:column;gap:8px;"><div class="check-row" style="padding:0;"><div><div class="section-title">Push-to-Reset Breaker</div><div class="hint">Hole mounted below switch cutout</div></div><button type="button" role="switch" aria-checked="${brOn}" aria-label="Enable push-to-reset breaker hole" class="toggle-switch ${brOn ? 'on' : ''}" id="swBreakerOn"></button></div>${brOn ? `<div class="grid-2"><div><label class="field" title="Center-to-center distance downward from switch cutout center">Radial Offset (${state.unit})</label><input type="number" step="${medStep}" min="${dispVal(brMinSafe)}" id="swBreakerOff" value="${dispVal(brOffset)}" /></div><div><label class="field" title="Mounting hole diameter (default 10 mm / 3/8&quot; breaker)">Breaker Ø (${state.unit})</label><input type="number" step="${fineStep}" id="swBreakerDia" value="${dispVal(brDia)}" /></div></div><div class="hint" style="font-size:10px;line-height:1.35;">Min ${dispVal(brMinSafe)} ${state.unit} to clear Ø${dispVal(brCapDia)} ${state.unit} silicone cap${textBelow ? ' &amp; below-hole text' : ''}.</div>` : ''}</div>`;
+    host.innerHTML = `<div class="section" style="display:flex;align-items:center;justify-content:space-between;"><div><div class="section-title">${sw.shape === 'rocker' ? 'Rocker Switch' : 'Circular Switch'}</div><div class="hint mono">${sw.shape === 'circle' ? 'Ø ' + dispVal(sw.diameter) : dispVal(sw.width) + ' × ' + dispVal(sw.height)} ${state.unit}</div></div><div style="display:flex;gap:4px;"><button class="btn-secondary" id="dupSwBtn" type="button" style="padding:4px 8px;">Copy</button><button class="btn-secondary btn-danger" id="delSwBtn" type="button" style="padding:4px 8px;">Delete</button></div></div><div class="section" style="display:flex;flex-direction:column;gap:8px;"><div class="seg-group"><button class="seg-btn ${sw.shape === 'rocker' ? 'active' : ''}" data-shape="rocker" type="button">Rectangular</button><button class="seg-btn ${sw.shape === 'circle' ? 'active' : ''}" data-shape="circle" type="button">Circular</button></div><div><label class="field">Switch Size Preset</label><select id="swPreset">${presets.map((p) => `<option value="${p.id}" ${p.id === sw.presetId ? 'selected' : ''}>${p.name}</option>`).join('')}</select></div><div class="grid-2"><div><label class="field">Center X (${state.unit})</label><input type="number" step="${medStep}" id="swX" value="${dispVal(sw.x)}" /></div><div><label class="field">Center Y (${state.unit})</label><input type="number" step="${medStep}" id="swY" value="${dispVal(sw.y)}" /></div></div>${sw.shape === 'rocker' ? `<div class="grid-3"><div><label class="field">W (${state.unit})</label><input type="number" step="${fineStep}" id="swW" value="${dispVal(sw.width)}" /></div><div><label class="field">H (${state.unit})</label><input type="number" step="${fineStep}" id="swH" value="${dispVal(sw.height)}" /></div><div><label class="field">R (${state.unit})</label><input type="number" step="${fineStep}" id="swR" value="${dispVal(sw.cornerRadius)}" /></div></div><button class="btn-secondary" id="rotSwBtn" type="button">Rotate 90° (${sw.rotation === 0 ? 'Vertical' : 'Horizontal'})</button>` : `<div><label class="field">Hole Diameter (${state.unit})</label><input type="number" step="${fineStep}" id="swDia" value="${dispVal(sw.diameter)}" /></div>`}</div>${brSection}<div class="section" style="display:flex;flex-direction:column;gap:8px;"><div class="section-title">Engraved Label</div><div><label class="field">Function Text</label><input type="text" id="swLabel" class="mono" style="text-transform:uppercase;" value="${(sw.label || '').replace(/"/g, '&quot;')}" placeholder="e.g. NAV LTS" /></div><div><label class="field">Sub-Label (Optional)</label><input type="text" id="swSub" class="mono" style="text-transform:uppercase;" value="${(sw.subLabel || '').replace(/"/g, '&quot;')}" placeholder="e.g. 15A" /></div><div><label class="field" for="swFont">Text Font</label><select id="swFont">${ENGRAVING_FONTS.map((f) => `<option value="${f.id}" ${f.id === swFont ? 'selected' : ''}>${f.name}</option>`).join('')}</select></div><div class="check-row"><span>Bold text</span><button type="button" role="switch" aria-checked="${swBold}" aria-label="Bold text" class="toggle-switch ${swBold ? 'on' : ''}" id="swBold"></button></div><div class="seg-group"><button class="seg-btn ${sw.labelPosition !== 'above' ? 'active' : ''}" data-lpos="below" type="button">Below Hole</button><button class="seg-btn ${sw.labelPosition === 'above' ? 'active' : ''}" data-lpos="above" type="button">Above Hole</button></div><div class="grid-2"><div><label class="field">Text Size (${state.unit})</label><input type="number" step="${fineStep}" id="swLH" value="${dispVal(sw.labelHeight)}" /></div><div><label class="field">Gap (${state.unit})</label><input type="number" step="${fineStep}" id="swLO" value="${dispVal(sw.labelOffset)}" /></div></div><label class="check-row"><span>Divider rule under hole</span><input type="checkbox" id="swUnder" ${sw.showUnderline ? 'checked' : ''} /></label><label class="check-row"><span>Outline frame</span><input type="checkbox" id="swFrame" ${sw.showFrame ? 'checked' : ''} /></label><button class="btn-secondary" id="matchLabelAllBtn" type="button" style="font-size:11px;padding:6px 8px;">Match font, bold, size &amp; gap across all</button><div><div class="hint">Quick Marine Functions</div><div class="quick-labels">${MARINE_LABELS.map((l) => `<button type="button" class="chip-btn ${sw.label.toUpperCase() === l ? 'active' : ''}" data-ql="${l}">${l}</button>`).join('')}</div></div></div>`;
     document.getElementById('dupSwBtn').onclick = () => { pushHistory(); const copy = { ...sw, id: 'sw-' + Date.now(), x: Math.min(state.plate.width - 15, r3(sw.x + 28)) }; state.switches.push(copy); state.selectedId = copy.id; renderAll(); };
     document.getElementById('delSwBtn').onclick = () => { pushHistory(); state.switches = state.switches.filter((s) => s.id !== sw.id); state.selectedId = null; renderAll(); };
+    document.getElementById('swBreakerOn').onclick = () => { pushHistory(); sw.breakerEnabled = !brOn; if (sw.breakerOffset === undefined) sw.breakerOffset = brMinSafe; if (sw.breakerDiameter === undefined) sw.breakerDiameter = DEFAULT_BREAKER_DIA; renderAll(); };
+    if (brOn) {
+      document.getElementById('swBreakerOff').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.breakerOffset = Math.max(brMinSafe, Math.min(150, fromDisp(v))); } renderAll(); };
+      document.getElementById('swBreakerDia').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.breakerDiameter = Math.max(3, Math.min(30, fromDisp(v))); } renderAll(); };
+    }
     host.querySelectorAll('[data-shape]').forEach((b) => b.onclick = () => { if (sw.shape === b.dataset.shape) return; pushHistory(); const p = PRESETS.find((x) => x.shape === b.dataset.shape); sw.shape = p.shape; sw.presetId = p.id; if (p.shape === 'rocker') { sw.width = p.width; sw.height = p.height; sw.cornerRadius = p.cornerRadius; } else sw.diameter = p.diameter; renderAll(); });
     document.getElementById('swPreset').onchange = (e) => { const p = PRESETS.find((x) => x.id === e.target.value); if (!p) return; pushHistory(); sw.presetId = p.id; if (p.shape === 'rocker') { sw.width = p.width; sw.height = p.height; sw.cornerRadius = p.cornerRadius; } else sw.diameter = p.diameter; renderAll(); };
     document.getElementById('swX').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.x = Math.max(0, Math.min(state.plate.width, r3(fromDisp(v)))); } renderAll(); };
@@ -1051,7 +1105,7 @@
   document.getElementById('distributeBtn').onclick = () => { if (state.switches.length < 3) return; pushHistory(); const sorted = [...state.switches].sort((a, b) => a.x - b.x); const minX = sorted[0].x, maxX = sorted[sorted.length - 1].x, step = (maxX - minX) / (sorted.length - 1); sorted.forEach((s, i) => { s.x = r3(minX + step * i); }); renderAll(); };
   document.getElementById('alignYBtn').onclick = () => { if (!state.switches.length) return; pushHistory(); state.switches.forEach((s) => { s.y = r3(state.plate.height / 2); }); renderAll(); };
   document.getElementById('centerGroupBtn').onclick = () => { if (!state.switches.length) return; pushHistory(); const minX = Math.min(...state.switches.map((s) => s.x)), maxX = Math.max(...state.switches.map((s) => s.x)), shift = state.plate.width / 2 - (minX + maxX) / 2; state.switches.forEach((s) => { s.x = r3(s.x + shift); }); renderAll(); };
-  document.getElementById('resetViewBtn').onclick = () => { state.cam3d = { rotX: 0.62, rotZ: -0.45, zoom: 1.0 }; render3D(); };
+  document.getElementById('resetViewBtn').onclick = () => { state.cam3d = { rotX: 0, rotZ: 0, zoom: 1.0 }; render3D(); };
   c3d.addEventListener('pointerdown', (e) => { state.orbit = { x: e.clientX, y: e.clientY, rx: state.cam3d.rotX, rz: state.cam3d.rotZ }; c3d.setPointerCapture(e.pointerId); });
   c3d.addEventListener('pointermove', (e) => { if (!state.orbit) return; state.cam3d.rotZ = state.orbit.rz + (e.clientX - state.orbit.x) * 0.008; state.cam3d.rotX = Math.max(-0.2, Math.min(1.52, state.orbit.rx + (e.clientY - state.orbit.y) * 0.008)); render3D(); });
   c3d.addEventListener('pointerup', () => { state.orbit = null; });

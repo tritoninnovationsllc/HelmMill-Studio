@@ -11,6 +11,7 @@ import {
 import { buildToolpaths, getAllEngravingPolylines, isInTab } from './camEngine';
 import {
   circlePoints,
+  getBreakerHole,
   getMountingHoles,
   getStockPlacement,
   getSwitchCutoutBounds,
@@ -702,6 +703,16 @@ function buildPanelLayers(
       true
     );
     if (node) cutoutNodes.push(node);
+    const breaker = getBreakerHole(sw);
+    if (breaker) {
+      const bPts = circlePoints(breaker.x, breaker.y, breaker.diameter, 48);
+      const bNode = createPolylineNode(
+        toMakeraPoints(bPts, plate.height, offsetX, offsetY),
+        cutoutColor,
+        true
+      );
+      if (bNode) cutoutNodes.push(bNode);
+    }
   }
   if (cutoutNodes.length > 0) {
     layers.push({ id: 'cutout', name: 'Cutouts', colorHex: cutoutColor, nodes: cutoutNodes });
@@ -986,6 +997,17 @@ async function renderThumbnailPng(
       ctx.lineWidth = 1.25;
       ctx.strokeStyle = spec.cutoutEdge;
       ctx.stroke();
+
+      const breaker = getBreakerHole(sw);
+      if (breaker) {
+        ctx.beginPath();
+        ctx.arc(tx(breaker.x), ty(breaker.y), Math.max(1.2, (breaker.diameter / 2) * scale), 0, Math.PI * 2);
+        ctx.fillStyle = '#eef2f6';
+        ctx.fill();
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = spec.cutoutEdge;
+        ctx.stroke();
+      }
     }
 
     // Engraving polylines

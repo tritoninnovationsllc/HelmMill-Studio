@@ -54,6 +54,79 @@ export function getSwitchCutoutBounds(sw: SwitchElement): {
   return { w, h, r: Math.min(sw.cornerRadius, maxR) };
 }
 
+/** Default mounting hole diameter (mm) for 3/8"-24 push-to-reset marine circuit breakers */
+export const DEFAULT_BREAKER_HOLE_DIAMETER = 10.0;
+
+/** Outer diameter (mm) of a standard waterproof silicone boot/cap over the breaker bushing */
+export function getBreakerCapDiameter(holeDiameter: number): number {
+  const d = Math.max(2, holeDiameter);
+  return round3(Math.max(d + 6.5, 16.5));
+}
+
+/**
+ * Minimum safe center-to-center downward offset (mm) from the switch cutout center
+ * to the breaker hole center so the silicone cap clears the switch cutout and any
+ * engraved text placed below the hole.
+ */
+export function getMinSafeBreakerOffset(sw: SwitchElement): number {
+  const { h } = getSwitchCutoutBounds(sw);
+  const dia = Math.max(2, sw.breakerDiameter ?? DEFAULT_BREAKER_HOLE_DIAMETER);
+  const capRadius = getBreakerCapDiameter(dia) / 2;
+  const clearance = 4.0;
+
+  let lowestEdgeFromCenter = h / 2;
+
+  if (sw.labelPosition !== 'above') {
+    const mainHeight = Math.max(1.8, sw.labelHeight);
+    const subHeight = Math.max(1.6, mainHeight * 0.65);
+    const mainTopFromCenter = h / 2 + sw.labelOffset;
+    if (sw.label && sw.label.trim()) {
+      lowestEdgeFromCenter = Math.max(lowestEdgeFromCenter, mainTopFromCenter + mainHeight);
+    }
+    if (sw.subLabel && sw.subLabel.trim()) {
+      const subTopFromCenter = mainTopFromCenter + mainHeight + Math.max(1.6, mainHeight * 0.48);
+      lowestEdgeFromCenter = Math.max(lowestEdgeFromCenter, subTopFromCenter + subHeight);
+    }
+    if (sw.showUnderline && sw.label && sw.label.trim()) {
+      lowestEdgeFromCenter = Math.max(lowestEdgeFromCenter, h / 2 + sw.labelOffset * 0.52 + 0.5);
+    }
+  }
+
+  return round3(Math.ceil((lowestEdgeFromCenter + capRadius + clearance) * 2) / 2);
+}
+
+/** Default center-to-center offset (mm) below a switch cutout for a breaker hole */
+export function getDefaultBreakerOffset(sw: SwitchElement): number {
+  return getMinSafeBreakerOffset(sw);
+}
+
+/** Return the active push-to-reset breaker hole geometry in plate SVG coordinates, or null if disabled */
+export function getBreakerHole(
+  sw: SwitchElement
+): {
+  x: number;
+  y: number;
+  diameter: number;
+  capDiameter: number;
+  offset: number;
+  minSafeOffset: number;
+} | null {
+  if (!sw.breakerEnabled) return null;
+  const diameter = Math.max(2, sw.breakerDiameter ?? DEFAULT_BREAKER_HOLE_DIAMETER);
+  const capDiameter = getBreakerCapDiameter(diameter);
+  const minSafeOffset = getMinSafeBreakerOffset(sw);
+  const requestedOffset = sw.breakerOffset ?? minSafeOffset;
+  const offset = Math.max(minSafeOffset, requestedOffset);
+  return {
+    x: sw.x,
+    y: sw.y + offset,
+    diameter,
+    capDiameter,
+    offset,
+    minSafeOffset,
+  };
+}
+
 /** Generate a closed polygon approximating a rounded rectangle centered at (cx, cy) */
 export function roundedRectPoints(
   cx: number,
@@ -336,6 +409,20 @@ export function analyzeLayoutIssues(
     minEdgeClearanceMm = Math.min(minEdgeClearanceMm, edge);
     if (edge < minSafeMargin) {
       outOfBoundsIds.add(sw.id);
+    }
+    const breaker = getBreakerHole(sw);
+    if (breaker) {
+      const br = breaker.diameter / 2;
+      const bEdge = Math.min(
+        breaker.x - br,
+        plate.width - (breaker.x + br),
+        breaker.y - br,
+        plate.height - (breaker.y + br)
+      );
+      minEdgeClearanceMm = Math.min(minEdgeClearanceMm, bEdge);
+      if (bEdge < minSafeMargin) {
+        outOfBoundsIds.add(sw.id);
+      }
     }
   }
 

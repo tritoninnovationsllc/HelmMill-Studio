@@ -4,6 +4,7 @@ import {
 } from './camEngine';
 import {
   circlePoints,
+  getBreakerHole,
   getMountingHoles,
   getSwitchCutoutBounds,
   round3,
@@ -239,6 +240,10 @@ export function generateCadObj(
             return roundedRectPoints(sw.x, sw.y, w, h, r, 4);
           })();
     holesCw.push(ensureCw(flipY(pts)));
+    const breaker = getBreakerHole(sw);
+    if (breaker) {
+      holesCw.push(ensureCw(flipY(circlePoints(breaker.x, breaker.y, breaker.diameter, 20))));
+    }
   }
 
   const mounts = getMountingHoles(plate);

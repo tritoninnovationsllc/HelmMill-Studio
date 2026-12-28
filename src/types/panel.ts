@@ -66,6 +66,12 @@ export interface SwitchElement {
   showFrame: boolean;
   /** Optional placement: below (default) or above */
   labelPosition: 'below' | 'above';
+  /** Enable push-to-reset marine circuit breaker mounting hole below switch cutout */
+  breakerEnabled?: boolean;
+  /** Radial (center-to-center) offset downward from switch cutout center to breaker hole center in mm */
+  breakerOffset?: number;
+  /** Push-to-reset breaker mounting hole diameter in mm (default 10.0 mm for 3/8" bushing) */
+  breakerDiameter?: number;
 }
 
 export interface PlateConfig {

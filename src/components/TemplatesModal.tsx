@@ -2,7 +2,12 @@ import React, { useRef } from 'react';
 import { Trash2, Upload, X } from 'lucide-react';
 import { MATERIAL_SPECS, STARTER_TEMPLATES } from '../data/presets';
 import { parseImportedPanelFile } from '../lib/cadObj';
-import { getSwitchCutoutBounds, getSwitchEngravingPolylines, polylineToSvgPath } from '../lib/geometry';
+import {
+  getBreakerHole,
+  getSwitchCutoutBounds,
+  getSwitchEngravingPolylines,
+  polylineToSvgPath,
+} from '../lib/geometry';
 import { PanelProject } from '../types/panel';
 
 interface TemplatesModalProps {
@@ -43,6 +48,12 @@ function PanelMiniPreview({ project }: { project: PanelProject }) {
               ) : (
                 <rect x={sw.x - w / 2} y={sw.y - h / 2} width={w} height={h} rx={r} fill="#e2e8f0" />
               )}
+              {(() => {
+                const b = getBreakerHole(sw);
+                return b ? (
+                  <circle cx={b.x} cy={b.y} r={b.diameter / 2} fill="#e2e8f0" />
+                ) : null;
+              })()}
               {eng.polylines.map((poly, idx) => (
                 <path
                   key={idx}

@@ -17,6 +17,7 @@ import { MAKERA_Z1_SPECS, MATERIAL_SPECS } from '../data/presets';
 import {
   analyzeLayoutIssues,
   formatDim,
+  getBreakerHole,
   getMountingHoles,
   getStockPlacement,
   getSwitchCutoutBounds,
@@ -869,12 +870,38 @@ export function DraftingCanvas({
             const hasIssue =
               layoutIssues.outOfBoundsIds.has(sw.id) || layoutIssues.overlappingIds.has(sw.id);
             const eng = getSwitchEngravingPolylines(sw);
+            const breaker = getBreakerHole(sw);
+            const bRad = breaker ? breaker.diameter / 2 : 0;
 
             const hitPad = 2.5;
-            const hitMinX = Math.min(sw.x - w / 2, eng.totalBounds.minX) - hitPad;
-            const hitMinY = Math.min(sw.y - h / 2, eng.totalBounds.minY) - hitPad;
-            const hitW = Math.max(sw.x + w / 2, eng.totalBounds.maxX) + hitPad - hitMinX;
-            const hitH = Math.max(sw.y + h / 2, eng.totalBounds.maxY) + hitPad - hitMinY;
+            const hitMinX =
+              Math.min(
+                sw.x - w / 2,
+                eng.totalBounds.minX,
+                breaker ? breaker.x - bRad : Infinity
+              ) - hitPad;
+            const hitMinY =
+              Math.min(
+                sw.y - h / 2,
+                eng.totalBounds.minY,
+                breaker ? breaker.y - bRad : Infinity
+              ) - hitPad;
+            const hitW =
+              Math.max(
+                sw.x + w / 2,
+                eng.totalBounds.maxX,
+                breaker ? breaker.x + bRad : -Infinity
+              ) +
+              hitPad -
+              hitMinX;
+            const hitH =
+              Math.max(
+                sw.y + h / 2,
+                eng.totalBounds.maxY,
+                breaker ? breaker.y + bRad : -Infinity
+              ) +
+              hitPad -
+              hitMinY;
 
             return (
               <g
@@ -945,6 +972,75 @@ export function DraftingCanvas({
                     }
                     strokeWidth={isBlueprint ? 1.2 * strokeInv : 0.45}
                   />
+                )}
+
+                {/* Optional Push-to-Reset Marine Circuit Breaker Hole */}
+                {breaker && (
+                  <g pointerEvents="none">
+                    <circle
+                      cx={breaker.x}
+                      cy={breaker.y}
+                      r={breaker.diameter / 2}
+                      fill={isBlueprint || isToolpaths ? '#f1f5f9' : '#e2e8f0'}
+                      stroke={
+                        isBlueprint
+                          ? '#0f172a'
+                          : isToolpaths
+                            ? '#0284c7'
+                            : hasIssue
+                              ? '#d97706'
+                              : material.cutoutEdge
+                      }
+                      strokeWidth={isBlueprint ? 1.15 * strokeInv : 0.45}
+                    />
+                    {(isBlueprint || selected) && (
+                      <>
+                        <circle
+                          cx={breaker.x}
+                          cy={breaker.y}
+                          r={breaker.capDiameter / 2}
+                          fill="none"
+                          stroke="#64748b"
+                          strokeWidth={0.7 * strokeInv}
+                          strokeDasharray={`${2.2 * strokeInv} ${1.8 * strokeInv}`}
+                          opacity={0.7}
+                        />
+                        <line
+                          x1={breaker.x - breaker.capDiameter / 2 - 1.5}
+                          y1={breaker.y}
+                          x2={breaker.x + breaker.capDiameter / 2 + 1.5}
+                          y2={breaker.y}
+                          stroke="#0284c7"
+                          strokeWidth={0.65 * strokeInv}
+                          strokeDasharray={`${2.4 * strokeInv} ${1.8 * strokeInv}`}
+                          opacity={0.75}
+                        />
+                        <line
+                          x1={breaker.x}
+                          y1={sw.y}
+                          x2={breaker.x}
+                          y2={breaker.y + breaker.capDiameter / 2 + 1.5}
+                          stroke="#0284c7"
+                          strokeWidth={0.6 * strokeInv}
+                          strokeDasharray={`${2.4 * strokeInv} ${1.8 * strokeInv}`}
+                          opacity={0.6}
+                        />
+                      </>
+                    )}
+                    {isBlueprint && (
+                      <text
+                        x={breaker.x}
+                        y={breaker.y + breaker.capDiameter / 2 + 2.4}
+                        textAnchor="middle"
+                        dominantBaseline="hanging"
+                        fill="#334155"
+                        fontSize={Math.max(1.8, Math.min(2.6, breaker.diameter * 0.24))}
+                        fontFamily="IBM Plex Mono, monospace"
+                      >
+                        Ø{round3(breaker.diameter)} CB (cap Ø{round3(breaker.capDiameter)})
+                      </text>
+                    )}
+                  </g>
                 )}
 
                 {/* Subtle center crosshairs in Blueprint or when selected */}
