@@ -12,6 +12,7 @@ import {
   analyzeLayoutIssues,
   circlePoints,
   getBreakerHole,
+  getMountingCountersinkSpec,
   getMountingHoles,
   getStockPlacement,
   getSwitchCutoutBounds,
@@ -439,6 +440,14 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
     `(Stock: ${round3(stock.stockWidth)} x ${round3(stock.stockHeight)} x ${round3(plate.thickness)} mm)`,
     `(Panel Offset from Stock Bottom-Left: X${round3(stock.offsetX)} Y${round3(stock.offsetY)} mm${stock.centered ? ' [Centered]' : ''})`,
     `(Work Origin: ${cam.origin === 'bottom-left' ? 'Bottom-Left Corner of Stock, Top Surface' : 'Center of Stock, Top Surface'})`,
+    ...(plate.mountingPattern !== 'none' && plate.mountingCountersink
+      ? (() => {
+          const cs = getMountingCountersinkSpec(plate);
+          return [
+            `(Mounting Countersink: ${cs.screwLabel ? cs.screwLabel + ' ' : ''}${cs.angleDeg} deg | Major Dia ${cs.diameterMm} mm | Depth ${cs.depthMm} mm [${cs.standardLabel}])`,
+          ];
+        })()
+      : []),
     `(Generated: ${new Date().toISOString()})`,
     `G21 (Millimeters)`,
     `G90 (Absolute positioning)`,
@@ -558,6 +567,13 @@ export function generateSvgExport(project: PanelProject): string {
   const mountPaths = mounting.map(
     (m) => `    <circle cx="${round3(m.x)}" cy="${round3(m.y)}" r="${round3(plate.mountingHoleDiameter / 2)}" />`
   );
+  const cskSpec = plate.mountingCountersink ? getMountingCountersinkSpec(plate) : null;
+  const cskPaths =
+    cskSpec && mounting.length > 0
+      ? mounting.map(
+          (m) => `    <circle cx="${round3(m.x)}" cy="${round3(m.y)}" r="${round3(cskSpec.diameterMm / 2)}" />`
+        )
+      : [];
 
   const engravePaths = eng.map((e) => `    <path d="${toPath(e.polyline, false)}" />`);
 
@@ -571,6 +587,13 @@ export function generateSvgExport(project: PanelProject): string {
     `  <g id="mounting-holes" fill="none" stroke="#059669" stroke-width="0.2">`,
     ...mountPaths,
     `  </g>`,
+    ...(cskPaths.length > 0
+      ? [
+          `  <g id="countersinks" fill="none" stroke="#0d9488" stroke-width="0.18" stroke-dasharray="0.8 0.6">`,
+          ...cskPaths,
+          `  </g>`,
+        ]
+      : []),
     `  <g id="cutouts" fill="none" stroke="#0284c7" stroke-width="0.2">`,
     ...cutoutPaths,
     `  </g>`,
@@ -642,6 +665,13 @@ export function generateDxfExport(project: PanelProject): string {
   mounting.forEach((m) => {
     addCircle(m.x, m.y, plate.mountingHoleDiameter, 'MOUNT_HOLES');
   });
+
+  if (plate.mountingCountersink && mounting.length > 0) {
+    const cskSpec = getMountingCountersinkSpec(plate);
+    mounting.forEach((m) => {
+      addCircle(m.x, m.y, cskSpec.diameterMm, 'COUNTERSINKS');
+    });
+  }
 
   switches.forEach((sw) => {
     if (sw.shape === 'circle') {

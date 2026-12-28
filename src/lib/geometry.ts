@@ -1,4 +1,8 @@
-import { MAKERA_Z1_SPECS } from '../data/presets';
+import {
+  MAKERA_Z1_SPECS,
+  STANDARD_MOUNTING_HOLE_OPTIONS,
+  STANDARD_MOUNTING_HOLE_OPTIONS_MM,
+} from '../data/presets';
 import {
   CamSettings,
   PlateConfig,
@@ -313,6 +317,85 @@ export function getMountingHoles(plate: PlateConfig): Point2D[] {
     );
   }
   return corners;
+}
+
+export interface CountersinkSpec {
+  diameterMm: number;
+  angleDeg: 82 | 90;
+  depthMm: number;
+  screwLabel: string | null;
+  standardLabel: string;
+  isCustom: boolean;
+  exceedsThickness: boolean;
+}
+
+/**
+ * Resolve the standard countersink major diameter, included angle, and theoretical
+ * vertical depth for the plate's selected mounting screw clearance hole.
+ */
+export function getMountingCountersinkSpec(
+  plate: PlateConfig,
+  unit?: UnitMode
+): CountersinkSpec {
+  const holeDia = Math.max(1, plate.mountingHoleDiameter);
+  const imperialMatch = STANDARD_MOUNTING_HOLE_OPTIONS.find(
+    (opt) => Math.abs(holeDia - opt.mm) < 0.025
+  );
+  const metricMatch = STANDARD_MOUNTING_HOLE_OPTIONS_MM.find(
+    (opt) => Math.abs(holeDia - opt.mm) < 0.025
+  );
+
+  // Prefer the active display unit's standard when a hole matches both (e.g. #8 vs M4 ≈ 4.5 mm)
+  const preferredPreset =
+    unit === 'in'
+      ? imperialMatch ?? metricMatch
+      : unit === 'mm'
+        ? metricMatch ?? imperialMatch
+        : plate.mountingCountersinkAngle === 82
+          ? imperialMatch ?? metricMatch
+          : plate.mountingCountersinkAngle === 90
+            ? metricMatch ?? imperialMatch
+            : metricMatch ?? imperialMatch;
+
+  let diameterMm: number;
+  let angleDeg: 82 | 90;
+  let screwLabel: string | null = null;
+  let standardLabel: string;
+  let isCustom = false;
+
+  if (preferredPreset) {
+    diameterMm = round3(preferredPreset.countersinkMm);
+    angleDeg = preferredPreset.countersinkAngle;
+    screwLabel = preferredPreset.label;
+    standardLabel = angleDeg === 82 ? 'ASME B18.6.3' : 'ISO 7046';
+  } else {
+    isCustom = true;
+    angleDeg = unit === 'in' ? 82 : 90;
+    diameterMm = round3(holeDia * 1.85);
+    standardLabel = angleDeg === 82 ? 'Est. 82°' : 'Est. 90°';
+  }
+
+  // Use an explicit stored countersink diameter only for non-standard custom hole sizes
+  if (!preferredPreset && plate.mountingCountersinkDiameter && plate.mountingCountersinkDiameter > holeDia) {
+    diameterMm = round3(plate.mountingCountersinkDiameter);
+    if (plate.mountingCountersinkAngle === 82 || plate.mountingCountersinkAngle === 90) {
+      angleDeg = plate.mountingCountersinkAngle;
+    }
+  }
+
+  const halfRad = ((angleDeg / 2) * Math.PI) / 180;
+  const depthMm = round3(Math.max(0, (diameterMm - holeDia) / 2 / Math.tan(halfRad)));
+  const exceedsThickness = depthMm >= plate.thickness;
+
+  return {
+    diameterMm,
+    angleDeg,
+    depthMm,
+    screwLabel,
+    standardLabel,
+    isCustom,
+    exceedsThickness,
+  };
 }
 
 /** Compute the engraving polylines for a single switch (label, sub-label, optional underline/frame) */

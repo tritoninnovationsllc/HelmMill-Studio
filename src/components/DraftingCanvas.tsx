@@ -19,6 +19,7 @@ import {
   formatCoord,
   formatDim,
   getBreakerHole,
+  getMountingCountersinkSpec,
   getMountingHoles,
   getStockPlacement,
   getSwitchCutoutBounds,
@@ -326,6 +327,10 @@ export function DraftingCanvas({
 
   // Precompute geometry
   const mountingHoles = useMemo(() => getMountingHoles(plate), [plate]);
+  const countersinkSpec = useMemo(
+    () => getMountingCountersinkSpec(plate, unit),
+    [plate, unit]
+  );
   const borderPath = useMemo(() => {
     if (!plate.borderEnabled) return '';
     const inset = Math.max(1.5, Math.min(plate.borderInset, Math.min(plate.width, plate.height) / 4));
@@ -867,49 +872,79 @@ export function DraftingCanvas({
           )}
 
           {/* Mounting Screw Holes */}
-          {mountingHoles.map((hole, idx) => (
-            <g key={`mnt-${idx}`} pointerEvents="none">
-              {plate.mountingCountersink && !isToolpaths && (
+          {mountingHoles.map((hole, idx) => {
+            const cskRadius = countersinkSpec.diameterMm / 2;
+            const crossHalf = Math.max(plate.mountingHoleDiameter * 0.9, cskRadius + 1.2);
+            return (
+              <g key={`mnt-${idx}`} pointerEvents="none">
+                {plate.mountingCountersink && (
+                  <circle
+                    cx={hole.x}
+                    cy={hole.y}
+                    r={cskRadius}
+                    fill={
+                      isBlueprint
+                        ? 'none'
+                        : isToolpaths
+                          ? 'none'
+                          : material.cutoutEdge
+                    }
+                    fillOpacity={isBlueprint || isToolpaths ? 0 : 0.28}
+                    stroke={
+                      isBlueprint
+                        ? '#334155'
+                        : isToolpaths
+                          ? '#059669'
+                          : material.cutoutEdge
+                    }
+                    strokeWidth={isBlueprint ? 0.85 * strokeInv : isToolpaths ? 0.85 * strokeInv : 0.35}
+                    strokeDasharray={isToolpaths ? `${2.2 * strokeInv} ${1.6 * strokeInv}` : undefined}
+                    strokeOpacity={isToolpaths ? 0.75 : 0.9}
+                  />
+                )}
                 <circle
                   cx={hole.x}
                   cy={hole.y}
-                  r={plate.mountingHoleDiameter * 0.85}
-                  fill="none"
-                  stroke={isBlueprint ? '#64748b' : material.cutoutEdge}
-                  strokeWidth={isBlueprint ? 0.7 * strokeInv : 0.35}
-                  strokeOpacity={0.7}
+                  r={plate.mountingHoleDiameter / 2}
+                  fill={isBlueprint || isToolpaths ? '#e2e8f0' : '#dce3ec'}
+                  stroke={isBlueprint ? '#0f172a' : isToolpaths ? '#059669' : material.cutoutEdge}
+                  strokeWidth={isBlueprint ? 1.1 * strokeInv : 0.35}
                 />
-              )}
-              <circle
-                cx={hole.x}
-                cy={hole.y}
-                r={plate.mountingHoleDiameter / 2}
-                fill={isBlueprint || isToolpaths ? '#e2e8f0' : '#dce3ec'}
-                stroke={isBlueprint ? '#0f172a' : isToolpaths ? '#059669' : material.cutoutEdge}
-                strokeWidth={isBlueprint ? 1.1 * strokeInv : 0.35}
-              />
-              {isBlueprint && (
-                <>
-                  <line
-                    x1={hole.x - plate.mountingHoleDiameter * 0.9}
-                    y1={hole.y}
-                    x2={hole.x + plate.mountingHoleDiameter * 0.9}
-                    y2={hole.y}
-                    stroke="#64748b"
-                    strokeWidth={0.6 * strokeInv}
-                  />
-                  <line
-                    x1={hole.x}
-                    y1={hole.y - plate.mountingHoleDiameter * 0.9}
-                    x2={hole.x}
-                    y2={hole.y + plate.mountingHoleDiameter * 0.9}
-                    stroke="#64748b"
-                    strokeWidth={0.6 * strokeInv}
-                  />
-                </>
-              )}
-            </g>
-          ))}
+                {isBlueprint && (
+                  <>
+                    <line
+                      x1={hole.x - crossHalf}
+                      y1={hole.y}
+                      x2={hole.x + crossHalf}
+                      y2={hole.y}
+                      stroke="#64748b"
+                      strokeWidth={0.6 * strokeInv}
+                    />
+                    <line
+                      x1={hole.x}
+                      y1={hole.y - crossHalf}
+                      x2={hole.x}
+                      y2={hole.y + crossHalf}
+                      stroke="#64748b"
+                      strokeWidth={0.6 * strokeInv}
+                    />
+                    {idx === 0 && plate.mountingCountersink && (
+                      <text
+                        x={hole.x + cskRadius + 1.6}
+                        y={hole.y - cskRadius * 0.15}
+                        fill="#334155"
+                        fontSize={Math.max(2.0, Math.min(2.8, cskRadius * 0.65))}
+                        fontFamily="IBM Plex Mono, monospace"
+                        dominantBaseline="middle"
+                      >
+                        CSK Ø{formatDim(countersinkSpec.diameterMm, unit)}×{countersinkSpec.angleDeg}°
+                      </text>
+                    )}
+                  </>
+                )}
+              </g>
+            );
+          })}
 
           {/* Switches & Engraved Labels */}
           {switches.map((sw) => {

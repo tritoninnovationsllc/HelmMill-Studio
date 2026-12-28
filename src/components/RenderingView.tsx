@@ -6,6 +6,7 @@ import {
   circlePoints,
   formatDim,
   getBreakerHole,
+  getMountingCountersinkSpec,
   getMountingHoles,
   getSwitchCutoutBounds,
   getSwitchInstalledBounds,
@@ -421,22 +422,37 @@ export function RenderingView({
     type HardwareItem = { depth: number; draw: () => void };
     const hardware: HardwareItem[] = [];
 
-    // 5a. Stainless 316 countersunk Phillips mounting screws
+    // 5a. Stainless 316 mounting screws (flush countersunk when enabled, raised pan head when off)
+    const cskSpec = getMountingCountersinkSpec(plate, unit);
+    const hasCsk = Boolean(plate.mountingCountersink);
     for (const m of getMountingHoles(plate)) {
       const zCenter = project(m.x, m.y, thick).z;
       hardware.push({
         depth: zCenter,
         draw: () => {
-          const headDia = plate.mountingHoleDiameter * 1.95;
+          const headDia = hasCsk
+            ? cskSpec.diameterMm
+            : plate.mountingHoleDiameter * 1.72;
+          const screwHeight = hasCsk ? 0.14 : 1.35;
           const headPts = circlePoints(m.x, m.y, headDia, 28);
-          const pC = project(m.x, m.y, thick + 1.15);
-          const pL = project(m.x - headDia / 2, m.y - headDia / 2, thick + 1.15);
-          const pR = project(m.x + headDia / 2, m.y + headDia / 2, thick + 1.15);
+          const pC = project(m.x, m.y, thick + screwHeight);
+          const pL = project(m.x - headDia / 2, m.y - headDia / 2, thick + screwHeight);
+          const pR = project(m.x + headDia / 2, m.y + headDia / 2, thick + screwHeight);
 
-          // Subtle contact shadow
-          tracePoly(circlePoints(m.x + 0.5, m.y + 0.7, headDia * 1.04, 24), thick + 0.02, true);
-          ctx.fillStyle = 'rgba(0,0,0,0.34)';
-          ctx.fill();
+          if (hasCsk) {
+            // Subtle chamfered countersink pocket rim around flush screw head
+            tracePoly(circlePoints(m.x, m.y, headDia * 1.07, 28), thick + 0.01, true);
+            ctx.fillStyle = 'rgba(0,0,0,0.42)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+            ctx.lineWidth = 0.65;
+            ctx.stroke();
+          } else {
+            // Subtle contact shadow for raised pan-head screw
+            tracePoly(circlePoints(m.x + 0.55, m.y + 0.75, headDia * 1.06, 24), thick + 0.02, true);
+            ctx.fillStyle = 'rgba(0,0,0,0.36)';
+            ctx.fill();
+          }
 
           const grad = ctx.createLinearGradient(pL.x, pL.y, pR.x, pR.y);
           grad.addColorStop(0, '#f8fafc');
@@ -445,10 +461,10 @@ export function RenderingView({
           grad.addColorStop(0.82, '#64748b');
           grad.addColorStop(1, '#94a3b8');
 
-          drawPrism(headPts, thick, thick + 1.1, grad, '#64748b', '#475569', 0.7);
+          drawPrism(headPts, thick, thick + screwHeight, grad, '#64748b', '#475569', 0.7);
 
           // Brushed concentric ring
-          tracePoly(circlePoints(m.x, m.y, headDia * 0.72, 24), thick + 1.14, true);
+          tracePoly(circlePoints(m.x, m.y, headDia * (hasCsk ? 0.8 : 0.72), 24), thick + screwHeight + 0.03, true);
           ctx.strokeStyle = 'rgba(255,255,255,0.45)';
           ctx.lineWidth = 0.6;
           ctx.stroke();
@@ -459,15 +475,15 @@ export function RenderingView({
           ctx.strokeStyle = '#1e293b';
           ctx.lineWidth = slotW;
           ctx.lineCap = 'round';
-          const hA = project(m.x - arm, m.y, thick + 1.18);
-          const hB = project(m.x + arm, m.y, thick + 1.18);
+          const hA = project(m.x - arm, m.y, thick + screwHeight + 0.05);
+          const hB = project(m.x + arm, m.y, thick + screwHeight + 0.05);
           ctx.beginPath();
           ctx.moveTo(hA.x, hA.y);
           ctx.lineTo(hB.x, hB.y);
           ctx.stroke();
 
-          const vA = project(m.x, m.y - arm, thick + 1.18);
-          const vB = project(m.x, m.y + arm, thick + 1.18);
+          const vA = project(m.x, m.y - arm, thick + screwHeight + 0.05);
+          const vB = project(m.x, m.y + arm, thick + screwHeight + 0.05);
           ctx.beginPath();
           ctx.moveTo(vA.x, vA.y);
           ctx.lineTo(vB.x, vB.y);

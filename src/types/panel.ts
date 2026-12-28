@@ -95,8 +95,12 @@ export interface PlateConfig {
   mountingHoleDiameter: number;
   /** Center distance of mounting holes from plate edges in mm */
   mountingInset: number;
-  /** Show cosmetic countersink ring in Design/Blueprint preview */
+  /** Include standard countersink on mounting screw clearance holes */
   mountingCountersink: boolean;
+  /** Standard countersink major diameter in mm (derived from selected screw size when unset) */
+  mountingCountersinkDiameter?: number;
+  /** Standard countersink included angle in degrees (82° ASME inch / 90° ISO metric) */
+  mountingCountersinkAngle?: 82 | 90;
   /** Optional engraved decorative border inset around entire plate */
   borderEnabled: boolean;
   /** Border inset distance in mm from plate outer edge */

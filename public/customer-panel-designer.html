@@ -207,6 +207,23 @@
             <div class="grid-2">
               <div><label class="field" id="lblMountInset">Edge Inset (mm)</label><input type="number" step="0.5" id="mountInset" /></div>
             </div>
+            <div style="display:flex;flex-direction:column;gap:6px;padding-top:2px;">
+              <div class="check-row">
+                <span>Countersink clearance holes</span>
+                <button type="button" role="switch" aria-checked="true" aria-label="Include countersink on screw clearance holes" class="toggle-switch on" id="mountCskToggle"></button>
+              </div>
+              <div id="mountCskInfo" style="border:1px solid #e2e8f0;background:#f8fafc;border-radius:4px;padding:7px 9px;font-size:11px;line-height:1.35;">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span id="mountCskLabel" style="color:#475569;">Standard CSK</span>
+                  <span id="mountCskDia" class="mono" style="font-weight:600;color:#0f172a;"></span>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#64748b;margin-top:2px;" class="mono">
+                  <span id="mountCskStd"></span>
+                  <span id="mountCskDepth"></span>
+                </div>
+                <div id="mountCskWarn" class="hidden" style="font-size:10px;color:#92400e;margin-top:4px;"></div>
+              </div>
+            </div>
           </div>
           <div style="margin-top:8px;">
             <label class="check-row"><span>Engraved perimeter border</span><input type="checkbox" id="borderEnabled" /></label>
@@ -658,29 +675,50 @@
   ];
 
   const STANDARD_MOUNTING_HOLE_OPTIONS_IN = [
-    { id: '#6', label: '#6', mm: 0.1495 * 25.4, title: '#6 clearance (#25 drill, 0.1495")' },
-    { id: '#8', label: '#8', mm: 0.177 * 25.4, title: '#8 clearance (#16 drill, 0.177")' },
-    { id: '#10', label: '#10', mm: 0.201 * 25.4, title: '#10 clearance (#7 drill, 0.201")' },
-    { id: '#12', label: '#12', mm: 0.228 * 25.4, title: '#12 clearance (#1 drill, 0.228")' },
-    { id: '1/4', label: '1/4"', mm: 0.266 * 25.4, title: '1/4" clearance (H drill, 0.266")' },
+    { id: '#6', label: '#6', mm: 0.1495 * 25.4, countersinkMm: 0.279 * 25.4, countersinkAngle: 82, title: '#6 clearance (0.1495") · 82° CSK Ø 0.279"' },
+    { id: '#8', label: '#8', mm: 0.177 * 25.4, countersinkMm: 0.332 * 25.4, countersinkAngle: 82, title: '#8 clearance (0.177") · 82° CSK Ø 0.332"' },
+    { id: '#10', label: '#10', mm: 0.201 * 25.4, countersinkMm: 0.385 * 25.4, countersinkAngle: 82, title: '#10 clearance (0.201") · 82° CSK Ø 0.385"' },
+    { id: '#12', label: '#12', mm: 0.228 * 25.4, countersinkMm: 0.438 * 25.4, countersinkAngle: 82, title: '#12 clearance (0.228") · 82° CSK Ø 0.438"' },
+    { id: '1/4', label: '1/4"', mm: 0.266 * 25.4, countersinkMm: 0.507 * 25.4, countersinkAngle: 82, title: '1/4" clearance (0.266") · 82° CSK Ø 0.507"' },
   ];
 
   const STANDARD_MOUNTING_HOLE_OPTIONS_MM = [
-    { id: 'M3', label: 'M3', mm: 3.4, title: 'M3 clearance (ISO 273 medium, 3.4 mm)' },
-    { id: 'M4', label: 'M4', mm: 4.5, title: 'M4 clearance (ISO 273 medium, 4.5 mm)' },
-    { id: 'M5', label: 'M5', mm: 5.5, title: 'M5 clearance (ISO 273 medium, 5.5 mm)' },
-    { id: 'M6', label: 'M6', mm: 6.6, title: 'M6 clearance (ISO 273 medium, 6.6 mm)' },
+    { id: 'M3', label: 'M3', mm: 3.4, countersinkMm: 5.6, countersinkAngle: 90, title: 'M3 clearance (3.4 mm) · 90° CSK Ø 5.6 mm' },
+    { id: 'M4', label: 'M4', mm: 4.5, countersinkMm: 7.5, countersinkAngle: 90, title: 'M4 clearance (4.5 mm) · 90° CSK Ø 7.5 mm' },
+    { id: 'M5', label: 'M5', mm: 5.5, countersinkMm: 9.2, countersinkAngle: 90, title: 'M5 clearance (5.5 mm) · 90° CSK Ø 9.2 mm' },
+    { id: 'M6', label: 'M6', mm: 6.6, countersinkMm: 11.0, countersinkAngle: 90, title: 'M6 clearance (6.6 mm) · 90° CSK Ø 11.0 mm' },
   ];
 
   const getThicknessOptions = () => state.unit === 'in' ? STANDARD_THICKNESS_OPTIONS_IN : STANDARD_THICKNESS_OPTIONS_MM;
   const getMountingHoleOptions = () => state.unit === 'in' ? STANDARD_MOUNTING_HOLE_OPTIONS_IN : STANDARD_MOUNTING_HOLE_OPTIONS_MM;
+
+  function getCountersinkSpec(plate, unit) {
+    const holeDia = Math.max(1, plate.mountingHoleDiameter);
+    const imp = STANDARD_MOUNTING_HOLE_OPTIONS_IN.find((o) => Math.abs(holeDia - o.mm) < 0.025);
+    const met = STANDARD_MOUNTING_HOLE_OPTIONS_MM.find((o) => Math.abs(holeDia - o.mm) < 0.025);
+    const preset = unit === 'in' ? (imp || met) : (met || imp);
+    let diameterMm, angleDeg, screwLabel = null, standardLabel;
+    if (preset) {
+      diameterMm = r3(preset.countersinkMm);
+      angleDeg = preset.countersinkAngle;
+      screwLabel = preset.label;
+      standardLabel = angleDeg === 82 ? 'ASME B18.6.3' : 'ISO 7046';
+    } else {
+      angleDeg = unit === 'in' ? 82 : 90;
+      diameterMm = r3(holeDia * 1.85);
+      standardLabel = angleDeg === 82 ? 'Est. 82°' : 'Est. 90°';
+    }
+    const depthMm = r3(Math.max(0, (diameterMm - holeDia) / 2 / Math.tan(((angleDeg / 2) * Math.PI) / 180)));
+    return { diameterMm, angleDeg, depthMm, screwLabel, standardLabel, exceedsThickness: depthMm >= plate.thickness };
+  }
 
   const state = {
     view: '3d', unit: 'mm', snap: true, backlit: true, selectedId: null, guides: [],
     plate: {
       name: 'Custom Helm Panel', width: 190, height: 126, thickness: 3.0, cornerRadius: 6,
       materialId: 'black-acrylic', mountingPattern: '4-corner', mountingHoleDiameter: 4.5,
-      mountingInset: 7.5, mountingCountersink: true, borderEnabled: true, borderInset: 3.5,
+      mountingInset: 7.5, mountingCountersink: true, mountingCountersinkDiameter: 7.5, mountingCountersinkAngle: 90,
+      borderEnabled: true, borderInset: 3.5,
       headerTitle: '', headerHeight: 4.2, headerFont: 'block', headerBold: false,
     },
     switches: [
@@ -973,20 +1011,28 @@
         if (topStroke) { ctx3.strokeStyle = topStroke; ctx3.lineWidth = strokeW || 0.8; ctx3.stroke(); }
       };
       const hw = [];
+      const cskSpec3 = getCountersinkSpec(state.plate, state.unit);
+      const hasCsk3 = Boolean(state.plate.mountingCountersink);
       mountingHoles(state.plate).forEach((m) => {
         hw.push({ depth: projectPt(m.x, m.y, thick, W, H, scale).z, draw: () => {
-          const headDia = state.plate.mountingHoleDiameter * 1.95;
-          const pL = projectPt(m.x - headDia / 2, m.y - headDia / 2, thick + 1.1, W, H, scale);
-          const pR = projectPt(m.x + headDia / 2, m.y + headDia / 2, thick + 1.1, W, H, scale);
-          trace(circlePts(m.x + 0.5, m.y + 0.7, headDia * 1.04, 20), thick + 0.02); ctx3.fillStyle = 'rgba(0,0,0,0.34)'; ctx3.fill();
+          const headDia = hasCsk3 ? cskSpec3.diameterMm : state.plate.mountingHoleDiameter * 1.72;
+          const screwH = hasCsk3 ? 0.14 : 1.35;
+          const pL = projectPt(m.x - headDia / 2, m.y - headDia / 2, thick + screwH, W, H, scale);
+          const pR = projectPt(m.x + headDia / 2, m.y + headDia / 2, thick + screwH, W, H, scale);
+          if (hasCsk3) {
+            trace(circlePts(m.x, m.y, headDia * 1.07, 24), thick + 0.01); ctx3.fillStyle = 'rgba(0,0,0,0.42)'; ctx3.fill();
+            ctx3.strokeStyle = 'rgba(255,255,255,0.22)'; ctx3.lineWidth = 0.65; ctx3.stroke();
+          } else {
+            trace(circlePts(m.x + 0.55, m.y + 0.75, headDia * 1.06, 20), thick + 0.02); ctx3.fillStyle = 'rgba(0,0,0,0.36)'; ctx3.fill();
+          }
           const g = ctx3.createLinearGradient(pL.x, pL.y, pR.x, pR.y);
           g.addColorStop(0, '#f8fafc'); g.addColorStop(0.35, '#cbd5e1'); g.addColorStop(0.6, '#e2e8f0'); g.addColorStop(1, '#64748b');
-          drawPrism(circlePts(m.x, m.y, headDia, 24), thick, thick + 1.1, g, '#64748b', '#475569', 0.7);
+          drawPrism(circlePts(m.x, m.y, headDia, 24), thick, thick + screwH, g, '#64748b', '#475569', 0.7);
           const arm = headDia * 0.3, swW = Math.max(1.2, headDia * 0.13 * scale * 0.62);
           ctx3.strokeStyle = '#1e293b'; ctx3.lineWidth = swW; ctx3.lineCap = 'round';
-          let a = projectPt(m.x - arm, m.y, thick + 1.18, W, H, scale), b = projectPt(m.x + arm, m.y, thick + 1.18, W, H, scale);
+          let a = projectPt(m.x - arm, m.y, thick + screwH + 0.05, W, H, scale), b = projectPt(m.x + arm, m.y, thick + screwH + 0.05, W, H, scale);
           ctx3.beginPath(); ctx3.moveTo(a.x, a.y); ctx3.lineTo(b.x, b.y); ctx3.stroke();
-          a = projectPt(m.x, m.y - arm, thick + 1.18, W, H, scale); b = projectPt(m.x, m.y + arm, thick + 1.18, W, H, scale);
+          a = projectPt(m.x, m.y - arm, thick + screwH + 0.05, W, H, scale); b = projectPt(m.x, m.y + arm, thick + screwH + 0.05, W, H, scale);
           ctx3.beginPath(); ctx3.moveTo(a.x, a.y); ctx3.lineTo(b.x, b.y); ctx3.stroke();
         }});
       });
@@ -1094,7 +1140,8 @@
     const titleSvg = state.plate.headerTitle.trim()
       ? textToPolylines(state.plate.headerTitle, state.plate.width / 2, state.plate.borderEnabled ? Math.max(5.5, state.plate.borderInset + 3.2) : 6.0, Math.max(2.2, state.plate.headerHeight), 0.3, state.plate.headerFont || 'block', Boolean(state.plate.headerBold))
           .polylines.map((p) => `<path d="${polyToPath(p, false)}" fill="none" stroke="${mat.engrave}" stroke-width="${0.42 * (state.plate.headerBold ? 1.22 : 1)}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" />`).join('') : '';
-    const mountSvg = mountingHoles(state.plate).map((m) => `<circle cx="${m.x}" cy="${m.y}" r="${state.plate.mountingHoleDiameter / 2}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.4" pointer-events="none" />`).join('');
+    const cskSpec2 = getCountersinkSpec(state.plate, state.unit);
+    const mountSvg = mountingHoles(state.plate).map((m) => `${state.plate.mountingCountersink ? `<circle cx="${m.x}" cy="${m.y}" r="${cskSpec2.diameterMm / 2}" fill="${mat.wall}" fill-opacity="0.28" stroke="${mat.wall}" stroke-width="0.35" stroke-opacity="0.9" pointer-events="none" />` : ''}<circle cx="${m.x}" cy="${m.y}" r="${state.plate.mountingHoleDiameter / 2}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.4" pointer-events="none" />`).join('');
     const switchesSvg = state.switches.map((sw) => {
       const b = switchBounds(sw), inst = getSwitchInstalledBounds(sw), eng = getSwitchEngraving(sw), sel = sw.id === state.selectedId;
       const br = getBreakerHole(sw), bRad = br ? br.diameter / 2 : 0;
@@ -1196,6 +1243,24 @@
     mDia.step = fineStep; mDia.value = dispVal(state.plate.mountingHoleDiameter);
     mIns.step = medStep; mIns.value = dispVal(state.plate.mountingInset);
     document.getElementById('mountDims').classList.toggle('hidden', state.plate.mountingPattern === 'none');
+    const cskOn = Boolean(state.plate.mountingCountersink);
+    const cskBtn = document.getElementById('mountCskToggle');
+    cskBtn.classList.toggle('on', cskOn);
+    cskBtn.setAttribute('aria-checked', String(cskOn));
+    const cskInfo = document.getElementById('mountCskInfo');
+    cskInfo.classList.toggle('hidden', !cskOn);
+    if (cskOn) {
+      const cs = getCountersinkSpec(state.plate, state.unit);
+      document.getElementById('mountCskLabel').textContent = cs.screwLabel ? `${cs.screwLabel} Standard CSK` : 'Countersink Ø';
+      document.getElementById('mountCskDia').textContent = `Ø ${dispVal(cs.diameterMm)} ${state.unit}`;
+      document.getElementById('mountCskStd').textContent = `${cs.angleDeg}° (${cs.standardLabel})`;
+      document.getElementById('mountCskDepth').textContent = `Depth ${dispVal(cs.depthMm)} ${state.unit}`;
+      const cskWarn = document.getElementById('mountCskWarn');
+      if (cs.exceedsThickness) {
+        cskWarn.textContent = `Depth exceeds panel thickness (${dispVal(state.plate.thickness)} ${state.unit}). Use thicker stock or a smaller screw.`;
+        cskWarn.classList.remove('hidden');
+      } else cskWarn.classList.add('hidden');
+    }
     document.querySelectorAll('[data-mount]').forEach((b) => b.classList.toggle('active', b.dataset.mount === state.plate.mountingPattern));
     const snapBtn = document.getElementById('snapToggleBtn');
     snapBtn.classList.toggle('active', state.snap);
@@ -1301,8 +1366,9 @@
   document.getElementById('globalFont').onchange = (e) => { const f = e.target.value; if (f === 'mixed') return; pushHistory(); state.plate.headerFont = f; state.switches.forEach((s) => { s.labelFont = f; }); renderAll(); };
   document.getElementById('globalBold').onclick = () => { pushHistory(); const next = !Boolean(state.plate.headerBold); state.plate.headerBold = next; state.switches.forEach((s) => { s.labelBold = next; }); renderAll(); };
   document.querySelectorAll('[data-mount]').forEach((b) => b.onclick = () => { if (state.plate.mountingPattern === b.dataset.mount) return; pushHistory(); state.plate.mountingPattern = b.dataset.mount; renderAll(); });
-  document.getElementById('mountDiaPreset').onchange = (e) => { const opt = getMountingHoleOptions().find((x) => x.id === e.target.value); if (opt) { pushHistory(); state.plate.mountingHoleDiameter = opt.mm; } renderAll(); };
-  document.getElementById('mountDia').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.mountingHoleDiameter = Math.max(2, Math.min(12, fromDisp(v))); } renderAll(); };
+  document.getElementById('mountDiaPreset').onchange = (e) => { const opt = getMountingHoleOptions().find((x) => x.id === e.target.value); if (opt) { pushHistory(); state.plate.mountingHoleDiameter = opt.mm; state.plate.mountingCountersinkDiameter = opt.countersinkMm; state.plate.mountingCountersinkAngle = opt.countersinkAngle; } renderAll(); };
+  document.getElementById('mountDia').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.mountingHoleDiameter = Math.max(2, Math.min(12, fromDisp(v))); state.plate.mountingCountersinkDiameter = undefined; state.plate.mountingCountersinkAngle = undefined; } renderAll(); };
+  document.getElementById('mountCskToggle').onclick = () => { pushHistory(); const next = !state.plate.mountingCountersink; state.plate.mountingCountersink = next; if (next) { const cs = getCountersinkSpec(state.plate, state.unit); state.plate.mountingCountersinkDiameter = cs.diameterMm; state.plate.mountingCountersinkAngle = cs.angleDeg; } renderAll(); };
   document.getElementById('mountInset').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.mountingInset = Math.max(3, Math.min(40, fromDisp(v))); } renderAll(); };
   document.getElementById('deselectBtn').onclick = () => { state.selectedId = null; renderAll(); };
   function addSwitch(shape) {

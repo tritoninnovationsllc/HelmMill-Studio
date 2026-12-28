@@ -8,7 +8,13 @@ import {
   STANDARD_THICKNESS_OPTIONS,
   STANDARD_THICKNESS_OPTIONS_MM,
 } from '../data/presets';
-import { formatCoord, fromDisplayUnit, toDisplayUnit } from '../lib/geometry';
+import {
+  formatCoord,
+  formatDim,
+  fromDisplayUnit,
+  getMountingCountersinkSpec,
+  toDisplayUnit,
+} from '../lib/geometry';
 import { ENGRAVING_FONTS } from '../lib/vectorFont';
 import {
   EngravingFontId,
@@ -69,7 +75,12 @@ export function LeftRail({
     if (key === 'height') onUpdatePlate({ height: Math.max(30, Math.min(350, mm)) });
     if (key === 'thickness') onUpdatePlate({ thickness: Math.max(0.5, Math.min(25, mm)) });
     if (key === 'cornerRadius') onUpdatePlate({ cornerRadius: Math.max(0, Math.min(40, mm)) });
-    if (key === 'mountingHoleDiameter') onUpdatePlate({ mountingHoleDiameter: Math.max(2, Math.min(12, mm)) });
+    if (key === 'mountingHoleDiameter')
+      onUpdatePlate({
+        mountingHoleDiameter: Math.max(2, Math.min(12, mm)),
+        mountingCountersinkDiameter: undefined,
+        mountingCountersinkAngle: undefined,
+      });
     if (key === 'mountingInset') onUpdatePlate({ mountingInset: Math.max(3, Math.min(40, mm)) });
     if (key === 'borderInset') onUpdatePlate({ borderInset: Math.max(1.5, Math.min(20, mm)) });
     if (key === 'headerHeight') onUpdatePlate({ headerHeight: Math.max(2, Math.min(12, mm)) });
@@ -88,6 +99,7 @@ export function LeftRail({
   const matchedHolePreset = mountingHoleOptions.find(
     (opt) => Math.abs(plate.mountingHoleDiameter - opt.mm) < 0.02
   );
+  const countersinkSpec = getMountingCountersinkSpec(plate, unit);
 
   return (
     <aside className="w-[272px] shrink-0 bg-white border-r border-slate-200 flex flex-col min-h-0 overflow-y-auto">
@@ -361,7 +373,11 @@ export function LeftRail({
                       (opt) => opt.id === e.target.value
                     );
                     if (preset) {
-                      onUpdatePlate({ mountingHoleDiameter: preset.mm });
+                      onUpdatePlate({
+                        mountingHoleDiameter: preset.mm,
+                        mountingCountersinkDiameter: preset.countersinkMm,
+                        mountingCountersinkAngle: preset.countersinkAngle,
+                      });
                     }
                   }}
                   className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600 cursor-pointer"
@@ -410,6 +426,63 @@ export function LeftRail({
                   className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
                 />
               </div>
+            </div>
+            <div className="pt-1 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-700">Countersink clearance holes</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(plate.mountingCountersink)}
+                  aria-label="Include countersink on screw clearance holes"
+                  onClick={() => {
+                    const next = !plate.mountingCountersink;
+                    onUpdatePlate({
+                      mountingCountersink: next,
+                      ...(next
+                        ? {
+                            mountingCountersinkDiameter: countersinkSpec.diameterMm,
+                            mountingCountersinkAngle: countersinkSpec.angleDeg,
+                          }
+                        : {}),
+                    });
+                  }}
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    plate.mountingCountersink ? 'bg-sky-700' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform ${
+                      plate.mountingCountersink ? 'translate-x-4.5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+              {plate.mountingCountersink && (
+                <div className="rounded border border-slate-200 bg-slate-50 px-2.5 py-2 space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-600">
+                      {countersinkSpec.screwLabel
+                        ? `${countersinkSpec.screwLabel} Standard CSK`
+                        : 'Countersink Ø'}
+                    </span>
+                    <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                      Ø {formatDim(countersinkSpec.diameterMm, unit)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono tabular-nums">
+                    <span>
+                      {countersinkSpec.angleDeg}° ({countersinkSpec.standardLabel})
+                    </span>
+                    <span>Depth {formatDim(countersinkSpec.depthMm, unit)}</span>
+                  </div>
+                  {countersinkSpec.exceedsThickness && (
+                    <div className="text-[10px] text-amber-800 leading-snug pt-0.5">
+                      Countersink depth exceeds panel thickness ({formatDim(plate.thickness, unit)}). Use thicker stock or a smaller screw.
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}
