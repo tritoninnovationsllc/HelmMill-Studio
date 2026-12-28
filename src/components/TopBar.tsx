@@ -1,4 +1,4 @@
-import { Download, FolderOpen, Save } from 'lucide-react';
+import { Download, FolderOpen, PlayCircle, Save } from 'lucide-react';
 import { ViewMode } from '../types/panel';
 
 interface TopBarProps {
@@ -6,6 +6,7 @@ interface TopBarProps {
   onChangeView: (mode: ViewMode) => void;
   onOpenTemplates: () => void;
   onOpenCustomerTool: () => void;
+  onOpenTutorial: () => void;
   onOpenFile: () => void;
   onSaveFile: () => void;
   onOpenExport: () => void;
@@ -16,6 +17,7 @@ export function TopBar({
   onChangeView,
   onOpenTemplates,
   onOpenCustomerTool,
+  onOpenTutorial,
   onOpenFile,
   onSaveFile,
   onOpenExport,
@@ -63,6 +65,15 @@ export function TopBar({
       </nav>
 
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenTutorial}
+          title="Watch step-by-step video tutorial"
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-600 cursor-pointer"
+        >
+          <PlayCircle className="w-4 h-4" />
+          Tutorial
+        </button>
         <button
           type="button"
           onClick={onOpenFile}

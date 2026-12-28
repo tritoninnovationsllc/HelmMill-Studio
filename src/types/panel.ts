@@ -200,9 +200,12 @@ export interface MaterialSpec {
   stroke: string;
   engraveColor: string;
   cutoutEdge: string;
+  defaultEngraveDepth: number;
   defaultEngraveFeed: number;
+  defaultEngravePlunge: number;
   defaultEngraveRpm: number;
   defaultCutFeed: number;
+  defaultCutPlunge: number;
   defaultCutStepdown: number;
   defaultCutRpm: number;
   description: string;

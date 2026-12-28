@@ -7,6 +7,7 @@ import { RightInspector } from './components/RightInspector';
 import { RenderingView } from './components/RenderingView';
 import { TemplatesModal } from './components/TemplatesModal';
 import { TopBar } from './components/TopBar';
+import { TutorialModal } from './components/TutorialModal';
 import {
   createDefaultProject,
   MATERIAL_SPECS,
@@ -70,6 +71,7 @@ export default function App() {
   const [showExport, setShowExport] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [showCustomerTool, setShowCustomerTool] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
   const [fileNotice, setFileNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const openFileRef = useRef<HTMLInputElement>(null);
   const noticeTimerRef = useRef<number | null>(null);
@@ -150,9 +152,12 @@ export default function App() {
         plate: { ...prev.plate, materialId },
         cam: {
           ...prev.cam,
+          engraveDepth: spec.defaultEngraveDepth,
           engraveFeed: spec.defaultEngraveFeed,
+          engravePlunge: spec.defaultEngravePlunge,
           engraveRpm: spec.defaultEngraveRpm,
           cutFeed: spec.defaultCutFeed,
+          cutPlunge: spec.defaultCutPlunge,
           cutStepdown: spec.defaultCutStepdown,
           cutRpm: spec.defaultCutRpm,
         },
@@ -572,6 +577,7 @@ export default function App() {
         }}
         onOpenTemplates={() => setShowTemplates(true)}
         onOpenCustomerTool={() => setShowCustomerTool(true)}
+        onOpenTutorial={() => setShowTutorial(true)}
         onOpenFile={handleTriggerOpenFile}
         onSaveFile={handleSaveFile}
         onOpenExport={() => setShowExport(true)}
@@ -675,6 +681,20 @@ export default function App() {
         <CustomerToolModal
           onImportProject={handleLoadProject}
           onClose={() => setShowCustomerTool(false)}
+        />
+      )}
+
+      {showTutorial && (
+        <TutorialModal
+          onClose={() => setShowTutorial(false)}
+          onJumpToView={(target) => {
+            if (target === 'export') setShowExport(true);
+            else if (target === 'templates') setShowTemplates(true);
+            else {
+              setViewMode(target);
+              if (target === 'toolpaths') setSelectedId(null);
+            }
+          }}
         />
       )}
     </div>

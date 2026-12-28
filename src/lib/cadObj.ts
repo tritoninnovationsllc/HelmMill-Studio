@@ -372,9 +372,12 @@ export function parseImportedPanelFile(filename: string, rawContent: string): Im
         switches: parsed.switches,
         cam: {
           ...DEFAULT_CAM_SETTINGS,
+          engraveDepth: mat.defaultEngraveDepth,
           engraveFeed: mat.defaultEngraveFeed,
+          engravePlunge: mat.defaultEngravePlunge,
           engraveRpm: mat.defaultEngraveRpm,
           cutFeed: mat.defaultCutFeed,
+          cutPlunge: mat.defaultCutPlunge,
           cutStepdown: mat.defaultCutStepdown,
           cutRpm: mat.defaultCutRpm,
         },
@@ -395,9 +398,12 @@ export function parseImportedPanelFile(filename: string, rawContent: string): Im
       const mat = MATERIAL_SPECS[parsed.plate.materialId] ?? MATERIAL_SPECS['black-acrylic'];
       const defaultCam = {
         ...DEFAULT_CAM_SETTINGS,
+        engraveDepth: mat.defaultEngraveDepth,
         engraveFeed: mat.defaultEngraveFeed,
+        engravePlunge: mat.defaultEngravePlunge,
         engraveRpm: mat.defaultEngraveRpm,
         cutFeed: mat.defaultCutFeed,
+        cutPlunge: mat.defaultCutPlunge,
         cutStepdown: mat.defaultCutStepdown,
         cutRpm: mat.defaultCutRpm,
       };

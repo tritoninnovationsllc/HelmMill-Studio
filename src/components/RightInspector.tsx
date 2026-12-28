@@ -746,6 +746,18 @@ export function RightInspector({
               className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
             />
           </div>
+          <div className="col-span-2">
+            <label className="block text-[11px] text-slate-600 mb-1">Plunge (mm/min)</label>
+            <NumericInput
+              step={20}
+              min={30}
+              max={1000}
+              value={cam.engravePlunge}
+              ariaLabel="Engraving plunge rate"
+              onCommit={(v) => commitCamNum('engravePlunge', v, 30, 1000)}
+              className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
         </div>
       </section>
 
@@ -798,6 +810,18 @@ export function RightInspector({
               value={cam.cutRpm}
               ariaLabel="Cutout spindle RPM"
               onCommit={(v) => commitCamNum('cutRpm', v, 1000, MAKERA_Z1_SPECS.maxRpm)}
+              className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+            />
+          </div>
+          <div className="col-span-2">
+            <label className="block text-[11px] text-slate-600 mb-1">Plunge (mm/min)</label>
+            <NumericInput
+              step={20}
+              min={30}
+              max={1000}
+              value={cam.cutPlunge}
+              ariaLabel="Cutout plunge rate"
+              onCommit={(v) => commitCamNum('cutPlunge', v, 30, 1000)}
               className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
             />
           </div>
