@@ -235,10 +235,10 @@ export const MATERIAL_SPECS: Record<MaterialSpec['id'], MaterialSpec> = {
   },
   'black-anodized': {
     id: 'black-anodized',
-    name: 'Black Anodized Aluminum',
-    shortName: 'Anodized Al',
-    surface: '#1B1D21',
-    surfaceSecondary: '#2C3037',
+    name: 'Matte Black Anodized Aluminum',
+    shortName: 'Matte Black',
+    surface: '#1C1F24',
+    surfaceSecondary: '#282C33',
     stroke: '#0E1013',
     engraveColor: '#E2E8F0',
     cutoutEdge: '#94A3B8',
@@ -247,7 +247,55 @@ export const MATERIAL_SPECS: Record<MaterialSpec['id'], MaterialSpec> = {
     defaultCutFeed: 220,
     defaultCutStepdown: 0.35,
     defaultCutRpm: 12000,
-    description: '6061-T6 black anodized finish; engraving exposes raw bright aluminum.',
+    description: '6061-T6 matte black anodized finish; engraving exposes raw bright aluminum.',
+  },
+  'gloss-black-anodized': {
+    id: 'gloss-black-anodized',
+    name: 'Gloss Black Anodized Aluminum',
+    shortName: 'Gloss Black',
+    surface: '#0B0D11',
+    surfaceSecondary: '#2D3440',
+    stroke: '#050608',
+    engraveColor: '#F1F5F9',
+    cutoutEdge: '#94A3B8',
+    defaultEngraveFeed: 240,
+    defaultEngraveRpm: 12000,
+    defaultCutFeed: 220,
+    defaultCutStepdown: 0.35,
+    defaultCutRpm: 12000,
+    description: '6061-T6 gloss black anodized finish with bright exposed aluminum legends.',
+  },
+  'red-anodized': {
+    id: 'red-anodized',
+    name: 'Red Anodized Aluminum',
+    shortName: 'Red Al',
+    surface: '#8F1D24',
+    surfaceSecondary: '#C2313A',
+    stroke: '#5B1115',
+    engraveColor: '#F8FAFC',
+    cutoutEdge: '#94A3B8',
+    defaultEngraveFeed: 240,
+    defaultEngraveRpm: 12000,
+    defaultCutFeed: 220,
+    defaultCutStepdown: 0.35,
+    defaultCutRpm: 12000,
+    description: '6061-T6 marine red anodized finish; engraving exposes bright aluminum.',
+  },
+  'blue-anodized': {
+    id: 'blue-anodized',
+    name: 'Blue Anodized Aluminum',
+    shortName: 'Blue Al',
+    surface: '#163F73',
+    surfaceSecondary: '#2563A8',
+    stroke: '#0D2749',
+    engraveColor: '#F8FAFC',
+    cutoutEdge: '#94A3B8',
+    defaultEngraveFeed: 240,
+    defaultEngraveRpm: 12000,
+    defaultCutFeed: 220,
+    defaultCutStepdown: 0.35,
+    defaultCutRpm: 12000,
+    description: '6061-T6 marine blue anodized finish; engraving exposes bright aluminum.',
   },
   'brushed-aluminum': {
     id: 'brushed-aluminum',
@@ -364,6 +412,31 @@ export const MATERIAL_SPECS: Record<MaterialSpec['id'], MaterialSpec> = {
 };
 
 export const MATERIAL_LIST: MaterialSpec[] = Object.values(MATERIAL_SPECS);
+
+export const MATERIAL_GROUPS: Array<{ label: string; items: MaterialSpec[] }> = [
+  {
+    label: 'Aluminum',
+    items: [
+      MATERIAL_SPECS['brushed-aluminum'],
+      MATERIAL_SPECS['black-anodized'],
+      MATERIAL_SPECS['gloss-black-anodized'],
+      MATERIAL_SPECS['red-anodized'],
+      MATERIAL_SPECS['blue-anodized'],
+    ],
+  },
+  {
+    label: 'Other Finishes',
+    items: [
+      MATERIAL_SPECS['black-acrylic'],
+      MATERIAL_SPECS['navy-laminate'],
+      MATERIAL_SPECS['black-white-laminate'],
+      MATERIAL_SPECS['white-hdpe'],
+      MATERIAL_SPECS['carbon-fiber'],
+      MATERIAL_SPECS['brushed-brass'],
+      MATERIAL_SPECS['teak-wood'],
+    ],
+  },
+];
 
 export const DEFAULT_CAM_SETTINGS: CamSettings = {
   engraveToolDiameter: 0.5,

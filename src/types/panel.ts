@@ -18,6 +18,9 @@ export type EngravingFontId =
 export type MaterialId =
   | 'black-acrylic'
   | 'black-anodized'
+  | 'gloss-black-anodized'
+  | 'red-anodized'
+  | 'blue-anodized'
   | 'brushed-aluminum'
   | 'carbon-fiber'
   | 'white-hdpe'

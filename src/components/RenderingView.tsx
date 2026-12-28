@@ -250,7 +250,9 @@ export function RenderingView({
     } else if (
       mat.id === 'brushed-aluminum' ||
       mat.id === 'brushed-brass' ||
-      mat.id === 'black-anodized'
+      mat.id === 'black-anodized' ||
+      mat.id === 'red-anodized' ||
+      mat.id === 'blue-anodized'
     ) {
       for (let y = 1; y < plate.height; y += 2.6) {
         const a = project(0, y, thick + 0.01);
@@ -258,7 +260,9 @@ export function RenderingView({
         ctx.strokeStyle =
           mat.id === 'black-anodized'
             ? 'rgba(255,255,255,0.035)'
-            : 'rgba(255,255,255,0.14)';
+            : mat.id === 'red-anodized' || mat.id === 'blue-anodized'
+              ? 'rgba(255,255,255,0.08)'
+              : 'rgba(255,255,255,0.14)';
         ctx.lineWidth = 0.7;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
@@ -267,11 +271,19 @@ export function RenderingView({
       }
     }
 
-    // Subtle specular sheen across plate
+    // Specular sheen across plate (sharper reflective band for gloss black anodized)
     const sheen = ctx.createLinearGradient(tl.x, tl.y, br.x, br.y);
-    sheen.addColorStop(0, 'rgba(255,255,255,0.14)');
-    sheen.addColorStop(0.45, 'rgba(255,255,255,0.0)');
-    sheen.addColorStop(1, 'rgba(0,0,0,0.08)');
+    if (mat.id === 'gloss-black-anodized') {
+      sheen.addColorStop(0, 'rgba(255,255,255,0.22)');
+      sheen.addColorStop(0.28, 'rgba(255,255,255,0.02)');
+      sheen.addColorStop(0.46, 'rgba(255,255,255,0.28)');
+      sheen.addColorStop(0.54, 'rgba(255,255,255,0.03)');
+      sheen.addColorStop(1, 'rgba(0,0,0,0.18)');
+    } else {
+      sheen.addColorStop(0, 'rgba(255,255,255,0.14)');
+      sheen.addColorStop(0.45, 'rgba(255,255,255,0.0)');
+      sheen.addColorStop(1, 'rgba(0,0,0,0.08)');
+    }
     ctx.fillStyle = sheen;
     ctx.fillRect(0, 0, W, H);
     ctx.restore();

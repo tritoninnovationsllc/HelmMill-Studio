@@ -66,6 +66,7 @@
     .seg-group { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; background: #f1f5f9; padding: 2px; border-radius: 5px; }
     .seg-btn { border: 0; background: transparent; color: #475569; font-size: 11px; font-weight: 500; padding: 5px 6px; border-radius: 4px; cursor: pointer; }
     .seg-btn.active { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(15,23,42,.08); }
+    .mat-group-label { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8; margin-bottom: 5px; }
     .mat-btn { border: 1px solid var(--border); background: #fff; border-radius: 5px; padding: 5px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
     .mat-btn.active { border-color: var(--accent); background: #f0f9ff; }
     .mat-swatch { width: 100%; height: 18px; border-radius: 3px; border: 1px solid rgba(0,0,0,.14); }
@@ -183,7 +184,7 @@
         </div>
         <div class="section">
           <div class="section-head"><h2 class="section-title">Material Finish</h2><span class="hint" id="matName"></span></div>
-          <div class="grid-3" id="materialGrid"></div>
+          <div id="materialGrid" style="display:flex;flex-direction:column;gap:10px;"></div>
         </div>
         <div class="section">
           <div class="section-head"><h2 class="section-title">Mounting &amp; Border</h2></div>
@@ -294,15 +295,18 @@
   const MM_PER_IN = 25.4;
   const MAX_BED = 200;
   const MATERIALS = [
-    { id: 'black-acrylic', name: 'Matte Black Acrylic', short: 'Black Acrylic', surface: '#1F242B', surface2: '#2D353F', edge: '#0F1317', wall: '#374151', engrave: '#F1F5F9' },
-    { id: 'black-anodized', name: 'Black Anodized Aluminum', short: 'Anodized Al', surface: '#1B1D21', surface2: '#31363E', edge: '#0D0F12', wall: '#94A3B8', engrave: '#E2E8F0' },
-    { id: 'brushed-aluminum', name: 'Brushed 6061 Aluminum', short: 'Brushed Al', surface: '#CBD2D9', surface2: '#E5E9ED', edge: '#64748B', wall: '#64748B', engrave: '#1E293B' },
-    { id: 'carbon-fiber', name: 'Matte Carbon Fiber', short: 'Carbon Fiber', surface: '#23262B', surface2: '#15181C', edge: '#090A0C', wall: '#475569', engrave: '#F8FAFC' },
-    { id: 'white-hdpe', name: 'Marine White HDPE', short: 'White HDPE', surface: '#F1F5F9', surface2: '#E2E8F0', edge: '#94A3B8', wall: '#94A3B8', engrave: '#0F172A' },
-    { id: 'navy-laminate', name: 'Navy / White Laminate', short: 'Navy Lam.', surface: '#16324F', surface2: '#214A74', edge: '#0C1E30', wall: '#CBD5E1', engrave: '#F8FAFC' },
-    { id: 'black-white-laminate', name: 'Black / White Laminate', short: 'Black Lam.', surface: '#14171A', surface2: '#23282E', edge: '#080A0C', wall: '#E2E8F0', engrave: '#FFFFFF' },
-    { id: 'brushed-brass', name: 'Brushed Marine Brass', short: 'Brushed Brass', surface: '#C9A44C', surface2: '#E5CA78', edge: '#8A6B24', wall: '#8F6F26', engrave: '#2B200B' },
-    { id: 'teak-wood', name: 'Marine Teak Wood', short: 'Teak Wood', surface: '#8C5A32', surface2: '#B37B48', edge: '#563419', wall: '#5E391C', engrave: '#241307' },
+    { id: 'brushed-aluminum', group: 'Aluminum', name: 'Brushed 6061 Aluminum', short: 'Brushed Al', surface: '#CBD2D9', surface2: '#E5E9ED', edge: '#64748B', wall: '#64748B', engrave: '#1E293B' },
+    { id: 'black-anodized', group: 'Aluminum', name: 'Matte Black Anodized Aluminum', short: 'Matte Black', surface: '#1C1F24', surface2: '#282C33', edge: '#0D0F12', wall: '#94A3B8', engrave: '#E2E8F0' },
+    { id: 'gloss-black-anodized', group: 'Aluminum', name: 'Gloss Black Anodized Aluminum', short: 'Gloss Black', surface: '#0B0D11', surface2: '#2D3440', edge: '#050608', wall: '#94A3B8', engrave: '#F1F5F9', gloss: true },
+    { id: 'red-anodized', group: 'Aluminum', name: 'Red Anodized Aluminum', short: 'Red Al', surface: '#8F1D24', surface2: '#C2313A', edge: '#5B1115', wall: '#94A3B8', engrave: '#F8FAFC' },
+    { id: 'blue-anodized', group: 'Aluminum', name: 'Blue Anodized Aluminum', short: 'Blue Al', surface: '#163F73', surface2: '#2563A8', edge: '#0D2749', wall: '#94A3B8', engrave: '#F8FAFC' },
+    { id: 'black-acrylic', group: 'Other Finishes', name: 'Matte Black Acrylic', short: 'Black Acrylic', surface: '#1F242B', surface2: '#2D353F', edge: '#0F1317', wall: '#374151', engrave: '#F1F5F9' },
+    { id: 'navy-laminate', group: 'Other Finishes', name: 'Navy / White Laminate', short: 'Navy Lam.', surface: '#16324F', surface2: '#214A74', edge: '#0C1E30', wall: '#CBD5E1', engrave: '#F8FAFC' },
+    { id: 'black-white-laminate', group: 'Other Finishes', name: 'Black / White Laminate', short: 'Black Lam.', surface: '#14171A', surface2: '#23282E', edge: '#080A0C', wall: '#E2E8F0', engrave: '#FFFFFF' },
+    { id: 'white-hdpe', group: 'Other Finishes', name: 'Marine White HDPE', short: 'White HDPE', surface: '#F1F5F9', surface2: '#E2E8F0', edge: '#94A3B8', wall: '#94A3B8', engrave: '#0F172A' },
+    { id: 'carbon-fiber', group: 'Other Finishes', name: 'Matte Carbon Fiber', short: 'Carbon Fiber', surface: '#23262B', surface2: '#15181C', edge: '#090A0C', wall: '#475569', engrave: '#F8FAFC' },
+    { id: 'brushed-brass', group: 'Other Finishes', name: 'Brushed Marine Brass', short: 'Brushed Brass', surface: '#C9A44C', surface2: '#E5CA78', edge: '#8A6B24', wall: '#8F6F26', engrave: '#2B200B' },
+    { id: 'teak-wood', group: 'Other Finishes', name: 'Marine Teak Wood', short: 'Teak Wood', surface: '#8C5A32', surface2: '#B37B48', edge: '#563419', wall: '#5E391C', engrave: '#241307' },
   ];
   const PRESETS = [
     { id: 'carling-contura', shape: 'rocker', name: 'Carling Contura II/III/V', width: 21.1, height: 36.8, cornerRadius: 0.8, diameter: 0 },
@@ -904,7 +908,7 @@
     const topGrad = ctx3.createLinearGradient(tl.x, tl.y, br.x, br.y);
     topGrad.addColorStop(0, mat.surface2); topGrad.addColorStop(1, mat.surface);
     ctx3.fillStyle = topGrad; ctx3.fill('evenodd');
-    if (mat.id === 'teak-wood' || mat.id === 'brushed-brass' || mat.id === 'brushed-aluminum') {
+    if (mat.id === 'teak-wood' || mat.id === 'brushed-brass' || mat.id === 'brushed-aluminum' || mat.id === 'black-anodized' || mat.id === 'red-anodized' || mat.id === 'blue-anodized') {
       ctx3.save();
       ctx3.clip('evenodd');
       const spacing = mat.id === 'teak-wood' ? 5.2 : 3.2;
@@ -914,9 +918,25 @@
         const b = projectPt(state.plate.width, y, thick + 0.02, W, H, scale);
         ctx3.strokeStyle = mat.id === 'teak-wood'
           ? (Math.floor(y) % 2 === 0 ? 'rgba(59,32,12,0.22)' : 'rgba(216,162,106,0.16)')
-          : 'rgba(255,255,255,0.13)';
+          : mat.id === 'black-anodized'
+            ? 'rgba(255,255,255,0.035)'
+            : (mat.id === 'red-anodized' || mat.id === 'blue-anodized')
+              ? 'rgba(255,255,255,0.08)'
+              : 'rgba(255,255,255,0.13)';
         ctx3.beginPath(); ctx3.moveTo(a.x, a.y); ctx3.lineTo(b.x, b.y); ctx3.stroke();
       }
+      ctx3.restore();
+    } else if (mat.id === 'gloss-black-anodized') {
+      ctx3.save();
+      ctx3.clip('evenodd');
+      const sheen = ctx3.createLinearGradient(tl.x, tl.y, br.x, br.y);
+      sheen.addColorStop(0, 'rgba(255,255,255,0.22)');
+      sheen.addColorStop(0.28, 'rgba(255,255,255,0.02)');
+      sheen.addColorStop(0.46, 'rgba(255,255,255,0.28)');
+      sheen.addColorStop(0.54, 'rgba(255,255,255,0.03)');
+      sheen.addColorStop(1, 'rgba(0,0,0,0.18)');
+      ctx3.fillStyle = sheen;
+      ctx3.fillRect(0, 0, W, H);
       ctx3.restore();
     }
     ctx3.strokeStyle = mat.edge; ctx3.lineWidth = 1.2; ctx3.stroke();
@@ -1099,7 +1119,7 @@
     const defs2d = `<defs><pattern id="teak-tex" width="48" height="10" patternUnits="userSpaceOnUse"><path d="M0 2 Q12 1.2 24 2 T48 2" fill="none" stroke="#3b200c" stroke-opacity="0.22" stroke-width="0.7" /><path d="M0 5 Q16 5.9 32 5 T48 5" fill="none" stroke="#d8a26a" stroke-opacity="0.18" stroke-width="0.6" /><path d="M0 8 Q14 7.3 28 8 T48 8" fill="none" stroke="#3b200c" stroke-opacity="0.18" stroke-width="0.55" /></pattern><pattern id="brushed-tex" width="24" height="4" patternUnits="userSpaceOnUse"><line x1="0" y1="1" x2="24" y2="1" stroke="#fff" stroke-opacity="0.16" stroke-width="0.5" /><line x1="0" y1="3" x2="24" y2="3" stroke="#000" stroke-opacity="0.06" stroke-width="0.5" /></pattern></defs>`;
     const texOverlay = mat.id === 'teak-wood'
       ? `<rect x="0" y="0" width="${state.plate.width}" height="${state.plate.height}" rx="${state.plate.cornerRadius}" fill="url(#teak-tex)" pointer-events="none" />`
-      : (mat.id === 'brushed-brass' || mat.id === 'brushed-aluminum' || mat.id === 'black-anodized')
+      : (mat.id === 'brushed-brass' || mat.id === 'brushed-aluminum' || mat.id === 'black-anodized' || mat.id === 'red-anodized' || mat.id === 'blue-anodized')
         ? `<rect x="0" y="0" width="${state.plate.width}" height="${state.plate.height}" rx="${state.plate.cornerRadius}" fill="url(#brushed-tex)" pointer-events="none" />`
         : '';
     svg2d.innerHTML = `${defs2d}<rect width="${w}" height="${h}" fill="#e9eef3" /><g transform="translate(${ox}, ${oy}) scale(${scale})"><rect x="0" y="0" width="${state.plate.width}" height="${state.plate.height}" rx="${state.plate.cornerRadius}" fill="${mat.surface}" stroke="${mat.edge}" stroke-width="${1.1 * inv}" />${texOverlay}${gridLines.join('')}${borderSvg}${titleSvg}${mountSvg}${switchesSvg}<text x="${state.plate.width / 2}" y="${-8 * inv}" text-anchor="middle" font-family="ui-monospace, monospace" font-size="${11 * inv}" fill="#334155">${dispVal(state.plate.width)} ${state.unit}</text><text x="${state.plate.width + 14 * inv}" y="${state.plate.height / 2}" text-anchor="middle" font-family="ui-monospace, monospace" font-size="${11 * inv}" fill="#334155" transform="rotate(90, ${state.plate.width + 14 * inv}, ${state.plate.height / 2})">${dispVal(state.plate.height)} ${state.unit}</text></g>`;
@@ -1176,7 +1196,8 @@
       warn.classList.remove('hidden');
     } else warn.classList.add('hidden');
     document.getElementById('matName').textContent = getMat().short;
-    document.getElementById('materialGrid').innerHTML = MATERIALS.map((m) => `<button type="button" class="mat-btn ${m.id === state.plate.materialId ? 'active' : ''}" data-mat="${m.id}"><span class="mat-swatch" style="background:linear-gradient(135deg,${m.surface},${m.surface2});"></span><span class="mat-label">${m.short}</span></button>`).join('');
+    const matGroups = ['Aluminum', 'Other Finishes'];
+    document.getElementById('materialGrid').innerHTML = matGroups.map((grp) => `<div><div class="mat-group-label">${grp}</div><div class="grid-3">${MATERIALS.filter((m) => m.group === grp).map((m) => `<button type="button" class="mat-btn ${m.id === state.plate.materialId ? 'active' : ''}" data-mat="${m.id}" title="${m.name}"><span class="mat-swatch" style="background:${m.gloss ? 'linear-gradient(125deg,#090b0f 0%,#090b0f 36%,#64748b 49%,#e2e8f0 52%,#1e242e 60%,#090b0f 100%)' : `linear-gradient(135deg,${m.surface},${m.surface2})`};"></span><span class="mat-label">${m.short}</span></button>`).join('')}</div></div>`).join('');
     document.querySelectorAll('[data-mat]').forEach((b) => b.onclick = () => { if (state.plate.materialId === b.dataset.mat) return; pushHistory(); state.plate.materialId = b.dataset.mat; renderAll(); });
     document.getElementById('swCount').textContent = state.switches.length;
     document.getElementById('cutoutList').innerHTML = state.switches.map((sw) => `<li class="cutout-item ${sw.id === state.selectedId ? 'active' : ''}" data-sel="${sw.id}"><div style="min-width:0;"><div class="cutout-name">${(sw.label || '(Unlabeled)').replace(/</g, '&lt;')}</div><div class="cutout-coords">${sw.shape === 'circle' ? 'Ø ' + dispVal(sw.diameter) : dispVal(sw.width) + '×' + dispVal(sw.height)} · X ${dispVal(sw.x)} Y ${dispVal(sw.y)}</div></div><button type="button" class="icon-del" data-del="${sw.id}" title="Delete">&times;</button></li>`).join('');

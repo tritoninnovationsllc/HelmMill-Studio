@@ -32,6 +32,9 @@ const UUID_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01234
 const MAKERA_MATERIAL_NAMES: Record<MaterialId, string> = {
   'black-acrylic': 'Acrylic',
   'black-anodized': 'Aluminum',
+  'gloss-black-anodized': 'Aluminum',
+  'red-anodized': 'Aluminum',
+  'blue-anodized': 'Aluminum',
   'brushed-aluminum': 'Aluminum',
   'carbon-fiber': 'Carbon Fiber',
   'white-hdpe': 'HDPE',

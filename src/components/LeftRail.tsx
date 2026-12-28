@@ -1,7 +1,7 @@
 import { Circle, Plus, RectangleHorizontal, Trash2 } from 'lucide-react';
 import {
   MAKERA_Z1_SPECS,
-  MATERIAL_LIST,
+  MATERIAL_GROUPS,
   MATERIAL_SPECS,
   STANDARD_MOUNTING_HOLE_OPTIONS,
   STANDARD_MOUNTING_HOLE_OPTIONS_MM,
@@ -275,33 +275,45 @@ export function LeftRail({
             {MATERIAL_SPECS[plate.materialId].shortName}
           </span>
         </div>
-        <div className="grid grid-cols-3 gap-1.5">
-          {MATERIAL_LIST.map((mat) => {
-            const active = plate.materialId === mat.id;
-            return (
-              <button
-                key={mat.id}
-                type="button"
-                onClick={() => onApplyMaterial(mat.id)}
-                title={`${mat.name} — ${mat.description}`}
-                className={`group flex flex-col items-center gap-1 p-1.5 rounded border transition-colors cursor-pointer ${
-                  active
-                    ? 'border-sky-600 bg-sky-50/70'
-                    : 'border-slate-200 hover:border-slate-300 bg-white'
-                }`}
-              >
-                <span
-                  className="w-full h-5 rounded-xs border border-black/15 block"
-                  style={{
-                    background: `linear-gradient(135deg, ${mat.surface} 0%, ${mat.surfaceSecondary} 100%)`,
-                  }}
-                />
-                <span className="text-[10px] font-medium text-slate-700 truncate w-full text-center">
-                  {mat.shortName}
-                </span>
-              </button>
-            );
-          })}
+        <div className="space-y-3">
+          {MATERIAL_GROUPS.map((group) => (
+            <div key={group.label}>
+              <div className="text-[10px] font-medium uppercase tracking-wider text-slate-400 mb-1.5">
+                {group.label}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {group.items.map((mat) => {
+                  const active = plate.materialId === mat.id;
+                  const isGloss = mat.id === 'gloss-black-anodized';
+                  return (
+                    <button
+                      key={mat.id}
+                      type="button"
+                      onClick={() => onApplyMaterial(mat.id)}
+                      title={`${mat.name} — ${mat.description}`}
+                      className={`group flex flex-col items-center gap-1 p-1.5 rounded border transition-colors cursor-pointer ${
+                        active
+                          ? 'border-sky-600 bg-sky-50/70'
+                          : 'border-slate-200 hover:border-slate-300 bg-white'
+                      }`}
+                    >
+                      <span
+                        className="w-full h-5 rounded-xs border border-black/15 block"
+                        style={{
+                          background: isGloss
+                            ? `linear-gradient(125deg, #090b0f 0%, #090b0f 36%, #64748b 49%, #e2e8f0 52%, #1e242e 60%, #090b0f 100%)`
+                            : `linear-gradient(135deg, ${mat.surface} 0%, ${mat.surfaceSecondary} 100%)`,
+                        }}
+                      />
+                      <span className="text-[10px] font-medium text-slate-700 truncate w-full text-center">
+                        {mat.shortName}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 

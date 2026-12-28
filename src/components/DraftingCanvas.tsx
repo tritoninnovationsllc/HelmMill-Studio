@@ -764,6 +764,8 @@ export function DraftingCanvas({
               !isToolpaths &&
               (plate.materialId === 'brushed-aluminum' ||
                 plate.materialId === 'black-anodized' ||
+                plate.materialId === 'red-anodized' ||
+                plate.materialId === 'blue-anodized' ||
                 plate.materialId === 'brushed-brass') && (
                 <rect
                   x={0}
