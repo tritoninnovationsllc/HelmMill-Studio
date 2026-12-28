@@ -3,7 +3,10 @@ import {
   MAKERA_Z1_SPECS,
   MATERIAL_LIST,
   MATERIAL_SPECS,
+  STANDARD_MOUNTING_HOLE_OPTIONS,
+  STANDARD_MOUNTING_HOLE_OPTIONS_MM,
   STANDARD_THICKNESS_OPTIONS,
+  STANDARD_THICKNESS_OPTIONS_MM,
 } from '../data/presets';
 import { formatCoord, fromDisplayUnit, toDisplayUnit } from '../lib/geometry';
 import { ENGRAVING_FONTS } from '../lib/vectorFont';
@@ -75,8 +78,15 @@ export function LeftRail({
   const unitSuffix = unit === 'in' ? 'in' : 'mm';
   const exceedsX = plate.width > MAKERA_Z1_SPECS.workX;
   const exceedsY = plate.height > MAKERA_Z1_SPECS.workY;
-  const matchedThicknessPreset = STANDARD_THICKNESS_OPTIONS.find(
+  const thicknessOptions =
+    unit === 'in' ? STANDARD_THICKNESS_OPTIONS : STANDARD_THICKNESS_OPTIONS_MM;
+  const mountingHoleOptions =
+    unit === 'in' ? STANDARD_MOUNTING_HOLE_OPTIONS : STANDARD_MOUNTING_HOLE_OPTIONS_MM;
+  const matchedThicknessPreset = thicknessOptions.find(
     (opt) => Math.abs(plate.thickness - opt.mm) < 0.015
+  );
+  const matchedHolePreset = mountingHoleOptions.find(
+    (opt) => Math.abs(plate.mountingHoleDiameter - opt.mm) < 0.02
   );
 
   return (
@@ -190,13 +200,13 @@ export function LeftRail({
                 htmlFor="plate-thickness-preset"
                 className="block text-[11px] text-slate-600 mb-1 whitespace-nowrap"
               >
-                Thickness (in)
+                Thickness ({unitSuffix})
               </label>
               <select
                 id="plate-thickness-preset"
                 value={matchedThicknessPreset ? matchedThicknessPreset.id : 'custom'}
                 onChange={(e) => {
-                  const preset = STANDARD_THICKNESS_OPTIONS.find(
+                  const preset = thicknessOptions.find(
                     (opt) => opt.id === e.target.value
                   );
                   if (preset) {
@@ -210,7 +220,7 @@ export function LeftRail({
                     Custom
                   </option>
                 )}
-                {STANDARD_THICKNESS_OPTIONS.map((opt) => (
+                {thicknessOptions.map((opt) => (
                   <option key={opt.id} value={opt.id}>
                     {opt.label}
                   </option>
@@ -322,36 +332,72 @@ export function LeftRail({
         </div>
 
         {plate.mountingPattern !== 'none' && (
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] text-slate-600 mb-1">
-                Hole Ø ({unitSuffix})
-              </label>
-              <NumericInput
-                step={fineStep}
-                min={minDisp(2)}
-                max={maxDisp(12)}
-                value={numVal(plate.mountingHoleDiameter)}
-                resetKey={unit}
-                ariaLabel={`Hole diameter (${unitSuffix})`}
-                onCommit={(v) => commitDim('mountingHoleDiameter', v)}
-                className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
-              />
+          <div className="space-y-2">
+            <div className="grid grid-cols-[90px_1fr] gap-2">
+              <div>
+                <label
+                  htmlFor="mounting-hole-preset"
+                  className="block text-[11px] text-slate-600 mb-1 whitespace-nowrap"
+                >
+                  Screw Size
+                </label>
+                <select
+                  id="mounting-hole-preset"
+                  value={matchedHolePreset ? matchedHolePreset.id : 'custom'}
+                  onChange={(e) => {
+                    const preset = mountingHoleOptions.find(
+                      (opt) => opt.id === e.target.value
+                    );
+                    if (preset) {
+                      onUpdatePlate({ mountingHoleDiameter: preset.mm });
+                    }
+                  }}
+                  className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600 cursor-pointer"
+                >
+                  {!matchedHolePreset && (
+                    <option value="custom" disabled>
+                      Custom
+                    </option>
+                  )}
+                  {mountingHoleOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id} title={opt.title}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-slate-600 mb-1 whitespace-nowrap">
+                  Hole Ø Override ({unitSuffix})
+                </label>
+                <NumericInput
+                  step={fineStep}
+                  min={minDisp(2)}
+                  max={maxDisp(12)}
+                  value={numVal(plate.mountingHoleDiameter)}
+                  resetKey={unit}
+                  ariaLabel={`Hole Ø Override (${unitSuffix})`}
+                  onCommit={(v) => commitDim('mountingHoleDiameter', v)}
+                  className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-[11px] text-slate-600 mb-1">
-                Inset ({unitSuffix})
-              </label>
-              <NumericInput
-                step={fineStep}
-                min={minDisp(3)}
-                max={maxDisp(40)}
-                value={numVal(plate.mountingInset)}
-                resetKey={unit}
-                ariaLabel={`Mounting inset (${unitSuffix})`}
-                onCommit={(v) => commitDim('mountingInset', v)}
-                className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
-              />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] text-slate-600 mb-1">
+                  Inset ({unitSuffix})
+                </label>
+                <NumericInput
+                  step={fineStep}
+                  min={minDisp(3)}
+                  max={maxDisp(40)}
+                  value={numVal(plate.mountingInset)}
+                  resetKey={unit}
+                  ariaLabel={`Mounting inset (${unitSuffix})`}
+                  onCommit={(v) => commitDim('mountingInset', v)}
+                  className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                />
+              </div>
             </div>
           </div>
         )}

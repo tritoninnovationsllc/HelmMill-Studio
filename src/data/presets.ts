@@ -18,17 +18,53 @@ export const MAKERA_Z1_SPECS = {
 export interface ThicknessPreset {
   id: string;
   label: string;
-  inches: number;
   mm: number;
 }
 
 export const STANDARD_THICKNESS_OPTIONS: ThicknessPreset[] = [
-  { id: '1/16', label: '1/16"', inches: 1 / 16, mm: 25.4 / 16 },
-  { id: '1/8', label: '1/8"', inches: 1 / 8, mm: 25.4 / 8 },
-  { id: '3/16', label: '3/16"', inches: 3 / 16, mm: (3 * 25.4) / 16 },
-  { id: '1/4', label: '1/4"', inches: 1 / 4, mm: 25.4 / 4 },
-  { id: '3/8', label: '3/8"', inches: 3 / 8, mm: (3 * 25.4) / 8 },
-  { id: '1/2', label: '1/2"', inches: 1 / 2, mm: 25.4 / 2 },
+  { id: '1/16', label: '1/16"', mm: 25.4 / 16 },
+  { id: '1/8', label: '1/8"', mm: 25.4 / 8 },
+  { id: '3/16', label: '3/16"', mm: (3 * 25.4) / 16 },
+  { id: '1/4', label: '1/4"', mm: 25.4 / 4 },
+  { id: '3/8', label: '3/8"', mm: (3 * 25.4) / 8 },
+  { id: '1/2', label: '1/2"', mm: 25.4 / 2 },
+];
+
+/** Standard metric cast/extruded acrylic sheet thicknesses (mm) */
+export const STANDARD_THICKNESS_OPTIONS_MM: ThicknessPreset[] = [
+  { id: '1.5', label: '1.5 mm', mm: 1.5 },
+  { id: '2', label: '2 mm', mm: 2 },
+  { id: '3', label: '3 mm', mm: 3 },
+  { id: '4', label: '4 mm', mm: 4 },
+  { id: '5', label: '5 mm', mm: 5 },
+  { id: '6', label: '6 mm', mm: 6 },
+  { id: '8', label: '8 mm', mm: 8 },
+  { id: '10', label: '10 mm', mm: 10 },
+  { id: '12', label: '12 mm', mm: 12 },
+];
+
+export interface MountingHolePreset {
+  id: string;
+  label: string;
+  mm: number;
+  title: string;
+}
+
+/** Standard normal-fit (free-fit) screw clearance holes per ASME B18.2.8 */
+export const STANDARD_MOUNTING_HOLE_OPTIONS: MountingHolePreset[] = [
+  { id: '#6', label: '#6', mm: 0.1495 * 25.4, title: '#6 clearance (#25 drill, 0.1495")' },
+  { id: '#8', label: '#8', mm: 0.177 * 25.4, title: '#8 clearance (#16 drill, 0.177")' },
+  { id: '#10', label: '#10', mm: 0.201 * 25.4, title: '#10 clearance (#7 drill, 0.201")' },
+  { id: '#12', label: '#12', mm: 0.228 * 25.4, title: '#12 clearance (#1 drill, 0.228")' },
+  { id: '1/4', label: '1/4"', mm: 0.266 * 25.4, title: '1/4" clearance (H drill, 0.266")' },
+];
+
+/** Standard medium-fit metric screw clearance holes per ISO 273 */
+export const STANDARD_MOUNTING_HOLE_OPTIONS_MM: MountingHolePreset[] = [
+  { id: 'M3', label: 'M3', mm: 3.4, title: 'M3 clearance (ISO 273 medium, 3.4 mm)' },
+  { id: 'M4', label: 'M4', mm: 4.5, title: 'M4 clearance (ISO 273 medium, 4.5 mm)' },
+  { id: 'M5', label: 'M5', mm: 5.5, title: 'M5 clearance (ISO 273 medium, 5.5 mm)' },
+  { id: 'M6', label: 'M6', mm: 6.6, title: 'M6 clearance (ISO 273 medium, 6.6 mm)' },
 ];
 
 export const SWITCH_PRESETS: SwitchPreset[] = [

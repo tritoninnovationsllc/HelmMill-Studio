@@ -168,7 +168,7 @@
             <div><label class="field" id="lblH">Height (mm)</label><input type="number" step="1" id="plateH" /></div>
             <div style="grid-column:span 2;display:grid;grid-template-columns:86px 1fr;gap:8px;">
               <div>
-                <label class="field" for="plateTPreset" style="white-space:nowrap;">Thickness (in)</label>
+                <label class="field" id="lblTPreset" for="plateTPreset" style="white-space:nowrap;">Thickness (mm)</label>
                 <select id="plateTPreset" class="mono"></select>
               </div>
               <div>
@@ -191,9 +191,20 @@
             <button class="seg-btn active" data-mount="4-corner" type="button">4 Holes</button>
             <button class="seg-btn" data-mount="6-hole" type="button">6 Holes</button>
           </div>
-          <div class="grid-2" id="mountDims">
-            <div><label class="field" id="lblMountDia">Hole Ø (mm)</label><input type="number" step="0.1" id="mountDia" /></div>
-            <div><label class="field" id="lblMountInset">Edge Inset (mm)</label><input type="number" step="0.5" id="mountInset" /></div>
+          <div id="mountDims" style="display:flex;flex-direction:column;gap:8px;">
+            <div style="display:grid;grid-template-columns:86px 1fr;gap:8px;">
+              <div>
+                <label class="field" for="mountDiaPreset" style="white-space:nowrap;">Screw Size</label>
+                <select id="mountDiaPreset" class="mono"></select>
+              </div>
+              <div>
+                <label class="field" id="lblMountDia" for="mountDia" style="white-space:nowrap;">Hole Ø Override (mm)</label>
+                <input type="number" step="0.1" id="mountDia" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div><label class="field" id="lblMountInset">Edge Inset (mm)</label><input type="number" step="0.5" id="mountInset" /></div>
+            </div>
           </div>
           <div style="margin-top:8px;">
             <label class="check-row"><span>Engraved perimeter border</span><input type="checkbox" id="borderEnabled" /></label>
@@ -546,7 +557,7 @@
     return pts.map((p, i) => (i === 0 ? 'M' : 'L') + ' ' + r3(p.x) + ' ' + r3(p.y)).join(' ') + (closed ? ' Z' : '');
   }
 
-  const STANDARD_THICKNESS_OPTIONS = [
+  const STANDARD_THICKNESS_OPTIONS_IN = [
     { id: '1/16', label: '1/16"', mm: 25.4 / 16 },
     { id: '1/8', label: '1/8"', mm: 25.4 / 8 },
     { id: '3/16', label: '3/16"', mm: (3 * 25.4) / 16 },
@@ -554,6 +565,36 @@
     { id: '3/8', label: '3/8"', mm: (3 * 25.4) / 8 },
     { id: '1/2', label: '1/2"', mm: 25.4 / 2 },
   ];
+
+  const STANDARD_THICKNESS_OPTIONS_MM = [
+    { id: '1.5', label: '1.5 mm', mm: 1.5 },
+    { id: '2', label: '2 mm', mm: 2 },
+    { id: '3', label: '3 mm', mm: 3 },
+    { id: '4', label: '4 mm', mm: 4 },
+    { id: '5', label: '5 mm', mm: 5 },
+    { id: '6', label: '6 mm', mm: 6 },
+    { id: '8', label: '8 mm', mm: 8 },
+    { id: '10', label: '10 mm', mm: 10 },
+    { id: '12', label: '12 mm', mm: 12 },
+  ];
+
+  const STANDARD_MOUNTING_HOLE_OPTIONS_IN = [
+    { id: '#6', label: '#6', mm: 0.1495 * 25.4, title: '#6 clearance (#25 drill, 0.1495")' },
+    { id: '#8', label: '#8', mm: 0.177 * 25.4, title: '#8 clearance (#16 drill, 0.177")' },
+    { id: '#10', label: '#10', mm: 0.201 * 25.4, title: '#10 clearance (#7 drill, 0.201")' },
+    { id: '#12', label: '#12', mm: 0.228 * 25.4, title: '#12 clearance (#1 drill, 0.228")' },
+    { id: '1/4', label: '1/4"', mm: 0.266 * 25.4, title: '1/4" clearance (H drill, 0.266")' },
+  ];
+
+  const STANDARD_MOUNTING_HOLE_OPTIONS_MM = [
+    { id: 'M3', label: 'M3', mm: 3.4, title: 'M3 clearance (ISO 273 medium, 3.4 mm)' },
+    { id: 'M4', label: 'M4', mm: 4.5, title: 'M4 clearance (ISO 273 medium, 4.5 mm)' },
+    { id: 'M5', label: 'M5', mm: 5.5, title: 'M5 clearance (ISO 273 medium, 5.5 mm)' },
+    { id: 'M6', label: 'M6', mm: 6.6, title: 'M6 clearance (ISO 273 medium, 6.6 mm)' },
+  ];
+
+  const getThicknessOptions = () => state.unit === 'in' ? STANDARD_THICKNESS_OPTIONS_IN : STANDARD_THICKNESS_OPTIONS_MM;
+  const getMountingHoleOptions = () => state.unit === 'in' ? STANDARD_MOUNTING_HOLE_OPTIONS_IN : STANDARD_MOUNTING_HOLE_OPTIONS_MM;
 
   const state = {
     view: '3d', unit: 'mm', snap: true, selectedId: null,
@@ -866,15 +907,17 @@
     const fineStep = isIn ? 0.01 : 0.1;
     document.getElementById('lblW').textContent = `Width (${state.unit})`;
     document.getElementById('lblH').textContent = `Height (${state.unit})`;
+    document.getElementById('lblTPreset').textContent = `Thickness (${state.unit})`;
     document.getElementById('lblT').textContent = `Thickness Override (${state.unit})`;
     document.getElementById('lblR').textContent = `Corner R (${state.unit})`;
-    document.getElementById('lblMountDia').textContent = `Hole Ø (${state.unit})`;
+    document.getElementById('lblMountDia').textContent = `Hole Ø Override (${state.unit})`;
     document.getElementById('lblMountInset').textContent = `Edge Inset (${state.unit})`;
     document.getElementById('plateName').value = state.plate.name;
     const pW = document.getElementById('plateW'), pH = document.getElementById('plateH'), pT = document.getElementById('plateT'), pR = document.getElementById('plateR');
     const pTPreset = document.getElementById('plateTPreset');
-    const matchedT = STANDARD_THICKNESS_OPTIONS.find((opt) => Math.abs(state.plate.thickness - opt.mm) < 0.015);
-    pTPreset.innerHTML = (!matchedT ? '<option value="custom" disabled>Custom</option>' : '') + STANDARD_THICKNESS_OPTIONS.map((opt) => `<option value="${opt.id}">${opt.label}</option>`).join('');
+    const thicknessOpts = getThicknessOptions();
+    const matchedT = thicknessOpts.find((opt) => Math.abs(state.plate.thickness - opt.mm) < 0.015);
+    pTPreset.innerHTML = (!matchedT ? '<option value="custom" disabled>Custom</option>' : '') + thicknessOpts.map((opt) => `<option value="${opt.id}">${opt.label}</option>`).join('');
     pTPreset.value = matchedT ? matchedT.id : 'custom';
     pW.step = coarseStep; pW.value = dispVal(state.plate.width);
     pH.step = coarseStep; pH.value = dispVal(state.plate.height);
@@ -896,6 +939,11 @@
     gb.setAttribute('aria-checked', String(baseBold));
     document.getElementById('globalBoldMixed').classList.toggle('hidden', !hasMixedBold);
     const mDia = document.getElementById('mountDia'), mIns = document.getElementById('mountInset');
+    const mDiaPreset = document.getElementById('mountDiaPreset');
+    const holeOpts = getMountingHoleOptions();
+    const matchedHole = holeOpts.find((opt) => Math.abs(state.plate.mountingHoleDiameter - opt.mm) < 0.02);
+    mDiaPreset.innerHTML = (!matchedHole ? '<option value="custom" disabled>Custom</option>' : '') + holeOpts.map((opt) => `<option value="${opt.id}" title="${opt.title.replace(/"/g, '&quot;')}">${opt.label}</option>`).join('');
+    mDiaPreset.value = matchedHole ? matchedHole.id : 'custom';
     mDia.step = fineStep; mDia.value = dispVal(state.plate.mountingHoleDiameter);
     mIns.step = medStep; mIns.value = dispVal(state.plate.mountingInset);
     document.getElementById('mountDims').classList.toggle('hidden', state.plate.mountingPattern === 'none');
@@ -976,7 +1024,7 @@
   document.getElementById('plateName').onchange = (e) => { if (nameSnap && nameSnap !== snapshot()) pushHistory(nameSnap); state.plate.name = e.target.value; nameSnap = null; renderControls(); };
   document.getElementById('plateW').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.width = Math.max(40, Math.min(350, fromDisp(v))); } renderAll(); };
   document.getElementById('plateH').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.height = Math.max(30, Math.min(350, fromDisp(v))); } renderAll(); };
-  document.getElementById('plateTPreset').onchange = (e) => { const opt = STANDARD_THICKNESS_OPTIONS.find((x) => x.id === e.target.value); if (opt) { pushHistory(); state.plate.thickness = opt.mm; } renderAll(); };
+  document.getElementById('plateTPreset').onchange = (e) => { const opt = getThicknessOptions().find((x) => x.id === e.target.value); if (opt) { pushHistory(); state.plate.thickness = opt.mm; } renderAll(); };
   document.getElementById('plateT').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.thickness = Math.max(0.5, Math.min(25, fromDisp(v))); } renderAll(); };
   document.getElementById('plateR').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.cornerRadius = Math.max(0, Math.min(40, fromDisp(v))); } renderAll(); };
   document.getElementById('borderEnabled').onchange = (e) => { pushHistory(); state.plate.borderEnabled = e.target.checked; renderAll(); };
@@ -987,6 +1035,7 @@
   document.getElementById('globalFont').onchange = (e) => { const f = e.target.value; if (f === 'mixed') return; pushHistory(); state.plate.headerFont = f; state.switches.forEach((s) => { s.labelFont = f; }); renderAll(); };
   document.getElementById('globalBold').onclick = () => { pushHistory(); const next = !Boolean(state.plate.headerBold); state.plate.headerBold = next; state.switches.forEach((s) => { s.labelBold = next; }); renderAll(); };
   document.querySelectorAll('[data-mount]').forEach((b) => b.onclick = () => { if (state.plate.mountingPattern === b.dataset.mount) return; pushHistory(); state.plate.mountingPattern = b.dataset.mount; renderAll(); });
+  document.getElementById('mountDiaPreset').onchange = (e) => { const opt = getMountingHoleOptions().find((x) => x.id === e.target.value); if (opt) { pushHistory(); state.plate.mountingHoleDiameter = opt.mm; } renderAll(); };
   document.getElementById('mountDia').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.mountingHoleDiameter = Math.max(2, Math.min(12, fromDisp(v))); } renderAll(); };
   document.getElementById('mountInset').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.mountingInset = Math.max(3, Math.min(40, fromDisp(v))); } renderAll(); };
   document.getElementById('deselectBtn').onclick = () => { state.selectedId = null; renderAll(); };
