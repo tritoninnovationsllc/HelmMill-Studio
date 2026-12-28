@@ -16,6 +16,7 @@ import {
 import { MAKERA_Z1_SPECS, MATERIAL_SPECS } from '../data/presets';
 import {
   analyzeLayoutIssues,
+  formatCoord,
   formatDim,
   getBreakerHole,
   getMountingHoles,
@@ -1073,7 +1074,7 @@ export function DraftingCanvas({
                         fontSize={Math.max(1.8, Math.min(2.6, breaker.diameter * 0.24))}
                         fontFamily="IBM Plex Mono, monospace"
                       >
-                        Ø{round3(breaker.diameter)} CB (cap Ø{round3(breaker.capDiameter)})
+                        Ø{formatDim(breaker.diameter, unit)} CB (cap Ø{formatDim(breaker.capDiameter, unit)})
                       </text>
                     )}
                   </g>
@@ -1125,22 +1126,59 @@ export function DraftingCanvas({
                 </g>
 
                 {/* Blueprint hole size callout */}
-                {isBlueprint && (
-                  <text
-                    x={sw.x}
-                    y={sw.y + 1.1}
-                    textAnchor="middle"
-                    dominantBaseline="middle"
-                    fill="#334155"
-                    fontSize={Math.max(2.0, Math.min(3.2, w * 0.16))}
-                    fontFamily="IBM Plex Mono, monospace"
-                    pointerEvents="none"
-                  >
-                    {sw.shape === 'circle'
-                      ? `Ø${round3(sw.diameter)}`
-                      : `${round3(w)}×${round3(h)}`}
-                  </text>
-                )}
+                {isBlueprint && (() => {
+                  const uMark = unit === 'in' ? '"' : '';
+                  if (sw.shape === 'circle') {
+                    const fs = Math.max(1.8, Math.min(3.2, w * (unit === 'in' ? 0.145 : 0.16)));
+                    return (
+                      <text
+                        x={sw.x}
+                        y={sw.y}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        fill="#334155"
+                        fontSize={fs}
+                        fontFamily="IBM Plex Mono, monospace"
+                        pointerEvents="none"
+                      >
+                        {`Ø${formatCoord(sw.diameter, unit)}${uMark}`}
+                      </text>
+                    );
+                  }
+                  if (unit === 'in' && h >= w) {
+                    const fs = Math.max(1.9, Math.min(3.0, w * 0.145));
+                    return (
+                      <text
+                        x={sw.x}
+                        y={sw.y}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        fill="#334155"
+                        fontSize={fs}
+                        fontFamily="IBM Plex Mono, monospace"
+                        pointerEvents="none"
+                      >
+                        <tspan x={sw.x} dy={-fs * 0.62}>{`${formatCoord(w, unit)}"`}</tspan>
+                        <tspan x={sw.x} dy={fs * 1.24}>{`×${formatCoord(h, unit)}"`}</tspan>
+                      </text>
+                    );
+                  }
+                  const fs = Math.max(1.8, Math.min(3.2, w * (unit === 'in' ? 0.11 : 0.16)));
+                  return (
+                    <text
+                      x={sw.x}
+                      y={sw.y}
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fill="#334155"
+                      fontSize={fs}
+                      fontFamily="IBM Plex Mono, monospace"
+                      pointerEvents="none"
+                    >
+                      {`${formatCoord(w, unit)}${uMark}×${formatCoord(h, unit)}${uMark}`}
+                    </text>
+                  );
+                })()}
               </g>
             );
           })}
