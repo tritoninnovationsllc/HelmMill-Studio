@@ -571,6 +571,9 @@ export const DEFAULT_CAM_SETTINGS: CamSettings = {
   stockOffsetX: 0,
   stockOffsetY: 0,
   origin: 'bottom-left',
+  bedPlacement: 'centered',
+  bedAnchorX: 0,
+  bedAnchorY: 0,
 };
 
 function makeSwitch(

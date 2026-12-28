@@ -1,4 +1,4 @@
-import { AlignCenter, Copy, RotateCw, Trash2 } from 'lucide-react';
+import { AlignCenter, Anchor, Copy, Crosshair, RotateCw, Trash2 } from 'lucide-react';
 import {
   MAKERA_Z1_SPECS,
   MARINE_LABEL_SUGGESTIONS,
@@ -632,6 +632,18 @@ export function RightInspector({
       stockOffsetY: stock.offsetY,
     });
   };
+  const commitBedAnchor = (key: 'bedAnchorX' | 'bedAnchorY', displayVal: number) => {
+    const mm = Math.max(-200, Math.min(MAKERA_Z1_SPECS.workX, fromDisplayUnit(displayVal, unit)));
+    onUpdateCam({
+      [key]: Number(mm.toFixed(3)),
+    });
+  };
+  const handleSetGlobalAnchorZero = () => {
+    onUpdateCam({
+      bedAnchorX: 0,
+      bedAnchorY: 0,
+    });
+  };
 
   return (
     <aside className="w-[292px] shrink-0 bg-white border-l border-slate-200 flex flex-col min-h-0 overflow-y-auto">
@@ -1130,6 +1142,114 @@ export function RightInspector({
         )}
       </section>
 
+      {/* Z1 Bed Placement & Anchor Point */}
+      <section className="p-4 border-b border-slate-200 space-y-2.5">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-semibold text-slate-900">Z1 Bed Placement &amp; Anchor</h3>
+          <span className="text-[10px] font-mono text-slate-500">
+            {MAKERA_Z1_SPECS.workX}×{MAKERA_Z1_SPECS.workY}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1 bg-slate-100 p-0.5 rounded">
+          <button
+            type="button"
+            onClick={() => onUpdateCam({ bedPlacement: 'centered' })}
+            className={`py-1 px-1.5 text-[11px] font-medium rounded transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+              stock.bedPlacement === 'centered'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <AlignCenter className="w-3 h-3 shrink-0" />
+            Center on Bed
+          </button>
+          <button
+            type="button"
+            onClick={() => onUpdateCam({ bedPlacement: 'anchor' })}
+            className={`py-1 px-1.5 text-[11px] font-medium rounded transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
+              stock.bedPlacement === 'anchor'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Anchor className="w-3 h-3 shrink-0" />
+            X0,Y0 at Anchor
+          </button>
+        </div>
+
+        {/* Separate Global Bed Anchor Point inputs (matches Makera Studio Anchor 1 convention) */}
+        <div className="rounded border border-slate-200 bg-slate-50 p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-slate-700">
+              Bed Anchor Point
+            </span>
+            <button
+              type="button"
+              onClick={handleSetGlobalAnchorZero}
+              title="Set anchor to bottom-left corner of Makera Z1 bed (0, 0) — matches Makera Studio Anchor 1"
+              className={`px-2 py-0.5 text-[10px] font-medium rounded border transition-colors cursor-pointer flex items-center gap-1 ${
+                stock.isGlobalAnchorZero
+                  ? 'bg-violet-700 border-violet-700 text-white'
+                  : 'bg-white border-slate-200 text-slate-700 hover:border-violet-400 hover:text-violet-800'
+              }`}
+            >
+              <Crosshair className="w-2.5 h-2.5" />
+              Global 0,0
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] text-slate-600 mb-1">
+                Anchor X ({unitSuffix})
+              </label>
+              <NumericInput
+                step={fineStep}
+                min={minDisp(-200)}
+                max={maxDisp(MAKERA_Z1_SPECS.workX)}
+                value={numVal(stock.bedAnchorX)}
+                resetKey={`${unit}:${stock.bedAnchorX}`}
+                ariaLabel={`Bed anchor X coordinate (${unitSuffix})`}
+                onCommit={(v) => commitBedAnchor('bedAnchorX', v)}
+                className="w-full h-7 px-2 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-violet-600"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-slate-600 mb-1">
+                Anchor Y ({unitSuffix})
+              </label>
+              <NumericInput
+                step={fineStep}
+                min={minDisp(-200)}
+                max={maxDisp(MAKERA_Z1_SPECS.workY)}
+                value={numVal(stock.bedAnchorY)}
+                resetKey={`${unit}:${stock.bedAnchorY}`}
+                ariaLabel={`Bed anchor Y coordinate (${unitSuffix})`}
+                onCommit={(v) => commitBedAnchor('bedAnchorY', v)}
+                className="w-full h-7 px-2 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-violet-600"
+              />
+            </div>
+          </div>
+          <div className="text-[10px] text-slate-500 font-mono tabular-nums leading-snug">
+            {stock.isGlobalAnchorZero
+              ? 'Global Anchor 0,0 = bottom-left corner of Z1 bed'
+              : `Measured from Z1 bed bottom-left (0, 0)`}
+            <br />
+            {stock.bedPlacement === 'anchor'
+              ? `Stock X0,Y0 → Bed (${numVal(stock.bedAnchorX)}, ${numVal(stock.bedAnchorY)}) ${unitSuffix}`
+              : `Stock BL on Bed → (${numVal(stock.stockBedLeft)}, ${numVal(stock.stockBedBottom)}) ${unitSuffix}`}
+          </div>
+        </div>
+
+        {!stock.fitsZ1 && (
+          <div className="p-2 rounded border border-amber-200 bg-amber-50 text-[11px] text-amber-900 leading-snug">
+            {stock.bedPlacement === 'anchor'
+              ? 'Stock extends past the Makera Z1 200 × 200 mm bed at this anchor position. Adjust anchor X/Y or stock size.'
+              : 'Stock exceeds the Makera Z1 200 × 200 mm bed travel.'}
+          </div>
+        )}
+      </section>
+
       {/* Work Origin */}
       <section className="p-4 space-y-2">
         <h3 className="text-xs font-semibold text-slate-900">Work Zero Origin (G54)</h3>
@@ -1155,7 +1275,7 @@ export function RightInspector({
           ))}
         </div>
         <p className="text-[11px] text-slate-500 leading-relaxed">
-          Work zero is always relative to the stock blank. Bed travel: {MAKERA_Z1_SPECS.workX} × {MAKERA_Z1_SPECS.workY} × {MAKERA_Z1_SPECS.workZ} mm. Max {MAKERA_Z1_SPECS.maxRpm.toLocaleString()} RPM ({MAKERA_Z1_SPECS.spindleWatts}W).
+          Work zero is always relative to the stock blank. In Anchor mode, Stock X0,Y0 locks onto the Z1 Bed Anchor point. Bed travel: {MAKERA_Z1_SPECS.workX} × {MAKERA_Z1_SPECS.workY} × {MAKERA_Z1_SPECS.workZ} mm. Max {MAKERA_Z1_SPECS.maxRpm.toLocaleString()} RPM ({MAKERA_Z1_SPECS.spindleWatts}W).
         </p>
       </section>
     </aside>

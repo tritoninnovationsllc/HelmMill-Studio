@@ -134,12 +134,39 @@ export function DraftingCanvas({
   const stock = useMemo(() => getStockPlacement(plate, cam), [plate, cam]);
 
   const fitZoom = useMemo(() => {
-    const targetW = Math.max(plate.width, stock.stockWidth, MAKERA_Z1_SPECS.workX) + 56;
-    const targetH = Math.max(plate.height, stock.stockHeight, MAKERA_Z1_SPECS.workY) + 56;
+    const minX = Math.min(0, stock.svgX, stock.bedSvgX, stock.anchorSvgX);
+    const maxX = Math.max(
+      plate.width,
+      stock.svgX + stock.stockWidth,
+      stock.bedSvgX + MAKERA_Z1_SPECS.workX,
+      stock.anchorSvgX
+    );
+    const minY = Math.min(0, stock.svgY, stock.bedSvgY, stock.anchorSvgY);
+    const maxY = Math.max(
+      plate.height,
+      stock.svgY + stock.stockHeight,
+      stock.bedSvgY + MAKERA_Z1_SPECS.workY,
+      stock.anchorSvgY
+    );
+    const targetW = Math.max(maxX - minX, MAKERA_Z1_SPECS.workX) + 56;
+    const targetH = Math.max(maxY - minY, MAKERA_Z1_SPECS.workY) + 56;
     const zx = (viewportSize.w * 0.88) / targetW;
     const zy = (viewportSize.h * 0.82) / targetH;
-    return Math.max(1.2, Math.min(8, Math.min(zx, zy)));
-  }, [viewportSize.w, viewportSize.h, plate.width, plate.height, stock.stockWidth, stock.stockHeight]);
+    return Math.max(1.0, Math.min(8, Math.min(zx, zy)));
+  }, [
+    viewportSize.w,
+    viewportSize.h,
+    plate.width,
+    plate.height,
+    stock.svgX,
+    stock.svgY,
+    stock.stockWidth,
+    stock.stockHeight,
+    stock.bedSvgX,
+    stock.bedSvgY,
+    stock.anchorSvgX,
+    stock.anchorSvgY,
+  ]);
 
   const effectiveScale = fitZoom * zoom; // px per mm
 
@@ -359,15 +386,19 @@ export function DraftingCanvas({
     ).polylines;
   }, [plate]);
 
-  // SVG coordinate transform placing stock center (or plate center) in viewport center
-  const focusCenterX = stock.svgX + stock.stockWidth / 2;
-  const focusCenterY = stock.svgY + stock.stockHeight / 2;
+  // Center viewport on the union of Z1 bed, stock, and panel
+  const unionMinX = Math.min(0, stock.svgX, stock.bedSvgX);
+  const unionMaxX = Math.max(plate.width, stock.svgX + stock.stockWidth, stock.bedSvgX + MAKERA_Z1_SPECS.workX);
+  const unionMinY = Math.min(0, stock.svgY, stock.bedSvgY);
+  const unionMaxY = Math.max(plate.height, stock.svgY + stock.stockHeight, stock.bedSvgY + MAKERA_Z1_SPECS.workY);
+  const focusCenterX = (unionMinX + unionMaxX) / 2;
+  const focusCenterY = (unionMinY + unionMaxY) / 2;
   const originOffsetX = viewportSize.w / 2 + pan.x - focusCenterX * effectiveScale;
   const originOffsetY = viewportSize.h / 2 + pan.y - focusCenterY * effectiveScale;
 
-  // Makera Z1 200x200mm work envelope centered relative to the stock
-  const bedX = stock.svgX + (stock.stockWidth - MAKERA_Z1_SPECS.workX) / 2;
-  const bedY = stock.svgY + (stock.stockHeight - MAKERA_Z1_SPECS.workY) / 2;
+  // Makera Z1 200x200mm work envelope positioned according to bedPlacement (centered vs anchor)
+  const bedX = stock.bedSvgX;
+  const bedY = stock.bedSvgY;
   const bedFits = stock.fitsZ1;
 
   // Work zero is ALWAYS relative to the stock, never the finished panel
@@ -648,8 +679,53 @@ export function DraftingCanvas({
               fontFamily="IBM Plex Mono, monospace"
               fontWeight={500}
             >
-              MAKERA Z1 BED · {MAKERA_Z1_SPECS.workX} × {MAKERA_Z1_SPECS.workY} mm
+              MAKERA Z1 BED · {MAKERA_Z1_SPECS.workX} × {MAKERA_Z1_SPECS.workY} mm ·{' '}
+              {stock.bedPlacement === 'anchor' ? 'ANCHOR MODE' : 'CENTERED'}
             </text>
+
+            {/* Makera Studio Anchor 1 L-bracket reference at global bed bottom-left (0, 0) */}
+            <path
+              d={`M ${stock.bedOriginSvgX} ${stock.bedOriginSvgY - 14 * strokeInv} L ${stock.bedOriginSvgX} ${stock.bedOriginSvgY} L ${stock.bedOriginSvgX + 14 * strokeInv} ${stock.bedOriginSvgY}`}
+              fill="none"
+              stroke="#475569"
+              strokeWidth={2.4 * strokeInv}
+              strokeLinecap="square"
+            />
+            {!stock.isGlobalAnchorZero && (
+              <text
+                x={stock.bedOriginSvgX}
+                y={stock.bedOriginSvgY + 11 * strokeInv}
+                fill="#64748b"
+                fontSize={8.5 * strokeInv}
+                fontFamily="IBM Plex Mono, monospace"
+              >
+                BED 0,0
+              </text>
+            )}
+
+            {/* Dashed X/Y offset guide lines from global bed (0,0) to custom bed anchor */}
+            {!stock.isGlobalAnchorZero && (
+              <g opacity={0.75}>
+                <line
+                  x1={stock.bedOriginSvgX}
+                  y1={stock.anchorSvgY}
+                  x2={stock.anchorSvgX}
+                  y2={stock.anchorSvgY}
+                  stroke="#6d28d9"
+                  strokeWidth={0.9 * strokeInv}
+                  strokeDasharray={`${3 * strokeInv} ${2.5 * strokeInv}`}
+                />
+                <line
+                  x1={stock.anchorSvgX}
+                  y1={stock.bedOriginSvgY}
+                  x2={stock.anchorSvgX}
+                  y2={stock.anchorSvgY}
+                  stroke="#6d28d9"
+                  strokeWidth={0.9 * strokeInv}
+                  strokeDasharray={`${3 * strokeInv} ${2.5 * strokeInv}`}
+                />
+              </g>
+            )}
           </g>
 
           {/* Stock Fill & Offset Callouts (visible on Design, Blueprint, and Toolpaths) */}
@@ -710,26 +786,58 @@ export function DraftingCanvas({
             )}
           </g>
 
-          {/* Work Origin Crosshair (always relative to the stock) */}
+          {/* Bed Anchor Point & Work Origin Crosshair */}
           <g pointerEvents="none">
             {(() => {
               const r = 6 * strokeInv;
+              const sameSpot =
+                Math.hypot(stock.anchorSvgX - workZeroX, stock.anchorSvgY - workZeroY) < 0.5;
+              const anchorText = stock.isGlobalAnchorZero
+                ? 'ANCHOR 0,0'
+                : `ANCHOR (${formatCoord(stock.bedAnchorX, unit)}, ${formatCoord(stock.bedAnchorY, unit)})`;
               return (
-                <g transform={`translate(${workZeroX}, ${workZeroY})`}>
-                  <circle cx={0} cy={0} r={r} fill="none" stroke="#0369a1" strokeWidth={1.3 * strokeInv} />
-                  <line x1={-r * 1.6} y1={0} x2={r * 1.6} y2={0} stroke="#0369a1" strokeWidth={1.1 * strokeInv} />
-                  <line x1={0} y1={-r * 1.6} x2={0} y2={r * 1.6} stroke="#0369a1" strokeWidth={1.1 * strokeInv} />
-                  <text
-                    x={r + 4 * strokeInv}
-                    y={r + 6 * strokeInv}
-                    fill="#0369a1"
-                    fontSize={9.5 * strokeInv}
-                    fontFamily="IBM Plex Mono, monospace"
-                    fontWeight={600}
-                  >
-                    X0,Y0 (Stock)
-                  </text>
-                </g>
+                <>
+                  {/* Bed Anchor diamond target */}
+                  <g transform={`translate(${stock.anchorSvgX}, ${stock.anchorSvgY})`}>
+                    <polygon
+                      points={`0,${-r * 1.15} ${r * 1.15},0 0,${r * 1.15} ${-r * 1.15},0`}
+                      fill="#7c3aed"
+                      fillOpacity={0.14}
+                      stroke="#6d28d9"
+                      strokeWidth={1.25 * strokeInv}
+                    />
+                    <circle cx={0} cy={0} r={1.8 * strokeInv} fill="#6d28d9" />
+                    {!sameSpot && (
+                      <text
+                        x={r * 1.35 + 2 * strokeInv}
+                        y={stock.isGlobalAnchorZero ? r + 6 * strokeInv : -r * 0.9}
+                        fill="#6d28d9"
+                        fontSize={9 * strokeInv}
+                        fontFamily="IBM Plex Mono, monospace"
+                        fontWeight={600}
+                      >
+                        {anchorText}
+                      </text>
+                    )}
+                  </g>
+
+                  {/* Work Zero Crosshair (always relative to the stock) */}
+                  <g transform={`translate(${workZeroX}, ${workZeroY})`}>
+                    <circle cx={0} cy={0} r={r} fill="none" stroke="#0369a1" strokeWidth={1.3 * strokeInv} />
+                    <line x1={-r * 1.6} y1={0} x2={r * 1.6} y2={0} stroke="#0369a1" strokeWidth={1.1 * strokeInv} />
+                    <line x1={0} y1={-r * 1.6} x2={0} y2={r * 1.6} stroke="#0369a1" strokeWidth={1.1 * strokeInv} />
+                    <text
+                      x={r + 4 * strokeInv}
+                      y={r + 6 * strokeInv}
+                      fill={sameSpot ? '#6d28d9' : '#0369a1'}
+                      fontSize={9.5 * strokeInv}
+                      fontFamily="IBM Plex Mono, monospace"
+                      fontWeight={600}
+                    >
+                      {sameSpot ? `X0,Y0 = ${anchorText}` : 'X0,Y0 (Stock)'}
+                    </text>
+                  </g>
+                </>
               );
             })()}
           </g>
@@ -1529,6 +1637,9 @@ export function DraftingCanvas({
               <span className="flex items-center gap-1">
                 <i className="w-2.5 border-t border-dashed border-slate-400 inline-block" /> Z1 Bed
               </span>
+              <span className="flex items-center gap-1" title="Makera Z1 bed anchor point (0,0 = bottom-left)">
+                <i className="w-2 h-2 border border-violet-700 bg-violet-600/20 rotate-45 inline-block" /> Anchor
+              </span>
               <span className="flex items-center gap-1">
                 <i className="w-2.5 h-0.5 bg-amber-600 inline-block" /> Engrave
               </span>
@@ -1558,6 +1669,10 @@ export function DraftingCanvas({
               <span className="flex items-center gap-1" title="Makera Z1 200 × 200 mm work envelope">
                 <i className={`w-3 border-t border-dashed inline-block ${bedFits ? 'border-slate-400' : 'border-amber-600'}`} />
                 Z1 Bed
+              </span>
+              <span className="flex items-center gap-1" title="Makera Z1 bed anchor point (0,0 = bottom-left corner)">
+                <i className="w-2 h-2 border border-violet-700 bg-violet-600/20 rotate-45 inline-block" />
+                Anchor
               </span>
               <span className="flex items-center gap-1" title="Finished cut panel outline">
                 <i className="w-3 h-2 border border-slate-900 bg-slate-200/70 rounded-[1px] inline-block" />

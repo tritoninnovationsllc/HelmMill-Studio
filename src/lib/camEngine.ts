@@ -440,6 +440,8 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
     `(Stock: ${round3(stock.stockWidth)} x ${round3(stock.stockHeight)} x ${round3(plate.thickness)} mm)`,
     `(Panel Offset from Stock Bottom-Left: X${round3(stock.offsetX)} Y${round3(stock.offsetY)} mm${stock.centered ? ' [Centered]' : ''})`,
     `(Work Origin: ${cam.origin === 'bottom-left' ? 'Bottom-Left Corner of Stock, Top Surface' : 'Center of Stock, Top Surface'})`,
+    `(Z1 Bed Placement: ${stock.bedPlacement === 'anchor' ? `Stock X0,Y0 at Bed Anchor (X${stock.bedAnchorX} Y${stock.bedAnchorY} mm from Bed Bottom-Left)` : 'Centered on Bed'})`,
+    `(Stock Bottom-Left on Z1 Bed: X${stock.stockBedLeft} Y${stock.stockBedBottom} mm)`,
     ...(plate.mountingPattern !== 'none' && plate.mountingCountersink
       ? (() => {
           const cs = getMountingCountersinkSpec(plate);

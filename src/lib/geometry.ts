@@ -606,6 +606,27 @@ export function getStockPlacement(
   marginRight: number;
   marginTop: number;
   fitsPlate: boolean;
+  /** Bed placement mode on the Makera Z1 200 × 200 mm bed */
+  bedPlacement: 'centered' | 'anchor';
+  /** Global X coordinate (mm) of the bed anchor from bed bottom-left (0, 0) */
+  bedAnchorX: number;
+  /** Global Y coordinate (mm) of the bed anchor from bed bottom-left (0, 0) */
+  bedAnchorY: number;
+  /** True when the bed anchor is at the global bottom-left corner (0, 0) */
+  isGlobalAnchorZero: boolean;
+  /** Actual X coordinate (mm) of stock left edge on the Z1 bed (relative to bed bottom-left 0, 0) */
+  stockBedLeft: number;
+  /** Actual Y coordinate (mm) of stock bottom edge on the Z1 bed (relative to bed bottom-left 0, 0) */
+  stockBedBottom: number;
+  /** Top-left of the Z1 bed rectangle in plate-local SVG coordinates */
+  bedSvgX: number;
+  bedSvgY: number;
+  /** Global bed bottom-left origin (0, 0) in plate-local SVG coordinates */
+  bedOriginSvgX: number;
+  bedOriginSvgY: number;
+  /** Bed anchor point in plate-local SVG coordinates */
+  anchorSvgX: number;
+  anchorSvgY: number;
   exceedsZ1X: boolean;
   exceedsZ1Y: boolean;
   fitsZ1: boolean;
@@ -630,8 +651,48 @@ export function getStockPlacement(
     marginRight >= -0.001 &&
     marginTop >= -0.001;
 
-  const exceedsZ1X = Math.max(stockWidth, plate.width) > MAKERA_Z1_SPECS.workX;
-  const exceedsZ1Y = Math.max(stockHeight, plate.height) > MAKERA_Z1_SPECS.workY;
+  const bedPlacement: 'centered' | 'anchor' =
+    cam.bedPlacement === 'anchor' ? 'anchor' : 'centered';
+  const bedAnchorX = round3(cam.bedAnchorX ?? 0);
+  const bedAnchorY = round3(cam.bedAnchorY ?? 0);
+  const isGlobalAnchorZero = Math.abs(bedAnchorX) < 0.001 && Math.abs(bedAnchorY) < 0.001;
+
+  // Position stock relative to Makera Z1 global bed bottom-left (0, 0)
+  const stockBedLeft =
+    bedPlacement === 'anchor'
+      ? round3(cam.origin === 'center' ? bedAnchorX - stockWidth / 2 : bedAnchorX)
+      : round3((MAKERA_Z1_SPECS.workX - stockWidth) / 2);
+  const stockBedBottom =
+    bedPlacement === 'anchor'
+      ? round3(cam.origin === 'center' ? bedAnchorY - stockHeight / 2 : bedAnchorY)
+      : round3((MAKERA_Z1_SPECS.workY - stockHeight) / 2);
+
+  // Convert Z1 bed origin (0, 0 bottom-left) and bed box top-left into plate-local SVG space
+  const bedOriginSvgX = round3(svgX - stockBedLeft);
+  const bedOriginSvgY = round3(svgY + stockHeight + stockBedBottom);
+  const bedSvgX = bedOriginSvgX;
+  const bedSvgY = round3(bedOriginSvgY - MAKERA_Z1_SPECS.workY);
+
+  // Convert global bed anchor point (X right, Y up from bed bottom-left) into SVG space
+  const anchorSvgX = round3(bedOriginSvgX + bedAnchorX);
+  const anchorSvgY = round3(bedOriginSvgY - bedAnchorY);
+
+  const eps = 0.01;
+  const plateBedLeft = stockBedLeft + offsetX;
+  const plateBedRight = plateBedLeft + plate.width;
+  const plateBedBottom = stockBedBottom + offsetY;
+  const plateBedTop = plateBedBottom + plate.height;
+
+  const exceedsZ1X =
+    bedPlacement === 'anchor'
+      ? Math.min(stockBedLeft, plateBedLeft) < -eps ||
+        Math.max(stockBedLeft + stockWidth, plateBedRight) > MAKERA_Z1_SPECS.workX + eps
+      : Math.max(stockWidth, plate.width) > MAKERA_Z1_SPECS.workX + eps;
+  const exceedsZ1Y =
+    bedPlacement === 'anchor'
+      ? Math.min(stockBedBottom, plateBedBottom) < -eps ||
+        Math.max(stockBedBottom + stockHeight, plateBedTop) > MAKERA_Z1_SPECS.workY + eps
+      : Math.max(stockHeight, plate.height) > MAKERA_Z1_SPECS.workY + eps;
 
   return {
     stockWidth,
@@ -644,6 +705,18 @@ export function getStockPlacement(
     marginRight,
     marginTop,
     fitsPlate,
+    bedPlacement,
+    bedAnchorX,
+    bedAnchorY,
+    isGlobalAnchorZero,
+    stockBedLeft,
+    stockBedBottom,
+    bedSvgX,
+    bedSvgY,
+    bedOriginSvgX,
+    bedOriginSvgY,
+    anchorSvgX,
+    anchorSvgY,
     exceedsZ1X,
     exceedsZ1Y,
     fitsZ1: !exceedsZ1X && !exceedsZ1Y,

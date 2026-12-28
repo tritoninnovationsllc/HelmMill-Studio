@@ -181,6 +181,12 @@ export interface CamSettings {
   stockOffsetY?: number;
   /** Origin placement: always relative to the stock (never the finished panel) */
   origin: 'bottom-left' | 'center';
+  /** How stock (and panel) is positioned on the Makera Z1 bed */
+  bedPlacement?: 'centered' | 'anchor';
+  /** Global X coordinate (mm) of the bed anchor point from the bottom-left corner of the Z1 bed (0 = left edge) */
+  bedAnchorX?: number;
+  /** Global Y coordinate (mm) of the bed anchor point from the bottom-left corner of the Z1 bed (0 = bottom edge) */
+  bedAnchorY?: number;
 }
 
 export interface PanelCustomerInfo {
