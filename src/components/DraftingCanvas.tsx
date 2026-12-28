@@ -611,7 +611,7 @@ export function DraftingCanvas({
         {/* World Transform Group (1 unit = 1 mm) */}
         <g transform={`translate(${originOffsetX}, ${originOffsetY}) scale(${effectiveScale})`}>
           {/* Makera Z1 200x200mm Work Envelope */}
-          <g>
+          <g pointerEvents="none">
             <rect
               x={bedX}
               y={bedY}
@@ -619,15 +619,15 @@ export function DraftingCanvas({
               height={MAKERA_Z1_SPECS.workY}
               fill={isBlueprint ? 'none' : '#ffffff'}
               fillOpacity={isBlueprint ? 0 : 0.35}
-              stroke={bedFits ? '#64748b' : '#d97706'}
-              strokeWidth={1.2 * strokeInv}
-              strokeDasharray={`${5 * strokeInv} ${4 * strokeInv}`}
+              stroke={bedFits ? '#94a3b8' : '#d97706'}
+              strokeWidth={1.05 * strokeInv}
+              strokeDasharray={`${4 * strokeInv} ${4 * strokeInv}`}
             />
             <text
               x={bedX + 3 * strokeInv}
               y={bedY - 5 * strokeInv}
-              fill={bedFits ? '#475569' : '#b45309'}
-              fontSize={10.5 * strokeInv}
+              fill={bedFits ? '#64748b' : '#b45309'}
+              fontSize={10 * strokeInv}
               fontFamily="IBM Plex Mono, monospace"
               fontWeight={500}
             >
@@ -635,79 +635,63 @@ export function DraftingCanvas({
             </text>
           </g>
 
-          {/* Stock Outline (prominent on Toolpaths tab, showing finished panel placement inside stock) */}
-          {isToolpaths && (
-            <g pointerEvents="none">
-              <rect
-                x={stock.svgX}
-                y={stock.svgY}
-                width={stock.stockWidth}
-                height={stock.stockHeight}
-                fill={stock.fitsPlate ? '#cbd5e1' : '#fde68a'}
-                fillOpacity={stock.fitsPlate ? 0.28 : 0.22}
-                stroke={stock.fitsPlate ? '#334155' : '#d97706'}
-                strokeWidth={1.6 * strokeInv}
-                strokeDasharray={`${6 * strokeInv} ${3 * strokeInv}`}
-              />
-              <text
-                x={stock.svgX + 4 * strokeInv}
-                y={stock.svgY + 12 * strokeInv}
-                fill={stock.fitsPlate ? '#334155' : '#b45309'}
-                fontSize={9.5 * strokeInv}
-                fontFamily="IBM Plex Mono, monospace"
-                fontWeight={600}
-              >
-                STOCK · {formatDim(stock.stockWidth, unit)} × {formatDim(stock.stockHeight, unit)}
-              </text>
+          {/* Stock Fill & Offset Callouts (visible on Design, Blueprint, and Toolpaths) */}
+          <g pointerEvents="none">
+            <rect
+              x={stock.svgX}
+              y={stock.svgY}
+              width={stock.stockWidth}
+              height={stock.stockHeight}
+              fill={stock.fitsPlate ? (isToolpaths ? '#cbd5e1' : '#dbeafe') : '#fde68a'}
+              fillOpacity={stock.fitsPlate ? (isToolpaths ? 0.28 : isBlueprint ? 0.18 : 0.2) : 0.24}
+            />
 
-              {/* Left X offset callout */}
-              {stock.offsetX > 0.5 && (
-                <g>
-                  <line
-                    x1={stock.svgX}
-                    y1={plate.height / 2}
-                    x2={0}
-                    y2={plate.height / 2}
-                    stroke="#475569"
-                    strokeWidth={0.9 * strokeInv}
-                  />
-                  <text
-                    x={stock.svgX / 2}
-                    y={plate.height / 2 - 4 * strokeInv}
-                    textAnchor="middle"
-                    fill="#334155"
-                    fontSize={8.5 * strokeInv}
-                    fontFamily="IBM Plex Mono, monospace"
-                  >
-                    X {formatDim(stock.offsetX, unit)}
-                  </text>
-                </g>
-              )}
+            {/* X / Y stock margin callouts on Blueprint & Toolpaths */}
+            {(isToolpaths || isBlueprint) && stock.offsetX > 0.5 && (
+              <g>
+                <line
+                  x1={stock.svgX}
+                  y1={plate.height / 2}
+                  x2={0}
+                  y2={plate.height / 2}
+                  stroke="#475569"
+                  strokeWidth={0.9 * strokeInv}
+                />
+                <text
+                  x={stock.svgX / 2}
+                  y={plate.height / 2 - 4 * strokeInv}
+                  textAnchor="middle"
+                  fill="#334155"
+                  fontSize={8.5 * strokeInv}
+                  fontFamily="IBM Plex Mono, monospace"
+                >
+                  X {formatDim(stock.offsetX, unit)}
+                </text>
+              </g>
+            )}
 
-              {/* Bottom Y offset callout */}
-              {stock.offsetY > 0.5 && (
-                <g>
-                  <line
-                    x1={plate.width / 2}
-                    y1={plate.height}
-                    x2={plate.width / 2}
-                    y2={stock.svgY + stock.stockHeight}
-                    stroke="#475569"
-                    strokeWidth={0.9 * strokeInv}
-                  />
-                  <text
-                    x={plate.width / 2 + 4 * strokeInv}
-                    y={plate.height + stock.offsetY / 2 + 3 * strokeInv}
-                    fill="#334155"
-                    fontSize={8.5 * strokeInv}
-                    fontFamily="IBM Plex Mono, monospace"
-                  >
-                    Y {formatDim(stock.offsetY, unit)}
-                  </text>
-                </g>
-              )}
-            </g>
-          )}
+            {(isToolpaths || isBlueprint) && stock.offsetY > 0.5 && (
+              <g>
+                <line
+                  x1={plate.width / 2}
+                  y1={plate.height}
+                  x2={plate.width / 2}
+                  y2={stock.svgY + stock.stockHeight}
+                  stroke="#475569"
+                  strokeWidth={0.9 * strokeInv}
+                />
+                <text
+                  x={plate.width / 2 + 4 * strokeInv}
+                  y={plate.height + stock.offsetY / 2 + 3 * strokeInv}
+                  fill="#334155"
+                  fontSize={8.5 * strokeInv}
+                  fontFamily="IBM Plex Mono, monospace"
+                >
+                  Y {formatDim(stock.offsetY, unit)}
+                </text>
+              </g>
+            )}
+          </g>
 
           {/* Work Origin Crosshair (always relative to the stock) */}
           <g pointerEvents="none">
@@ -791,6 +775,31 @@ export function DraftingCanvas({
                 pointerEvents="none"
               />
             )}
+          </g>
+
+          {/* Stock Boundary Outline (rendered above panel drop shadow so always crisp on Design, Blueprint & Toolpaths) */}
+          <g pointerEvents="none">
+            <rect
+              x={stock.svgX}
+              y={stock.svgY}
+              width={stock.stockWidth}
+              height={stock.stockHeight}
+              fill="none"
+              stroke={stock.fitsPlate ? '#0f766e' : '#d97706'}
+              strokeWidth={1.8 * strokeInv}
+              strokeDasharray={`${7 * strokeInv} ${3.5 * strokeInv}`}
+            />
+            <text
+              x={stock.svgX + stock.stockWidth - 2 * strokeInv}
+              y={stock.svgY + stock.stockHeight + 11.5 * strokeInv}
+              textAnchor="end"
+              fill={stock.fitsPlate ? '#0f766e' : '#b45309'}
+              fontSize={9.2 * strokeInv}
+              fontFamily="IBM Plex Mono, monospace"
+              fontWeight={600}
+            >
+              STOCK · {formatDim(stock.stockWidth, unit)} × {formatDim(stock.stockHeight, unit)}
+            </text>
           </g>
 
           {/* Plate Decorative Engraved Border */}
@@ -1400,7 +1409,7 @@ export function DraftingCanvas({
       </svg>
 
       {/* Bottom Floating Legend / Toolpath Simulation Bar */}
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-3 px-3.5 py-2 bg-white/95 backdrop-blur border border-slate-200 rounded-lg shadow-xs max-w-[92%]">
+      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-3.5 py-2 bg-white/95 backdrop-blur border border-slate-200 rounded-lg shadow-xs max-w-[94%]">
         {isToolpaths ? (
           <>
             <button
@@ -1435,14 +1444,18 @@ export function DraftingCanvas({
                 setSimPlaying(false);
                 setSimProgress(parseFloat(e.target.value));
               }}
-              className="w-40 accent-sky-700"
+              className="w-36 accent-sky-700"
             />
             <span className="text-[11px] font-mono text-slate-600 tabular-nums whitespace-nowrap">
               {Math.round(simProgress * 100)}%
             </span>
-            <span className="hidden lg:inline-flex items-center gap-3 pl-2 border-l border-slate-200 text-[11px] text-slate-600 whitespace-nowrap">
+            <span className="inline-flex items-center gap-3 pl-2.5 border-l border-slate-200 text-[11px] text-slate-700 whitespace-nowrap">
+              <span className="flex items-center gap-1.5 font-medium" title="Raw stock boundary around finished panel">
+                <i className={`w-3.5 border-t-2 border-dashed inline-block ${stock.fitsPlate ? 'border-teal-700' : 'border-amber-600'}`} />
+                Stock
+              </span>
               <span className="flex items-center gap-1">
-                <i className="w-2.5 border-t-2 border-dashed border-slate-700 inline-block" /> Stock
+                <i className="w-2.5 border-t border-dashed border-slate-400 inline-block" /> Z1 Bed
               </span>
               <span className="flex items-center gap-1">
                 <i className="w-2.5 h-0.5 bg-amber-600 inline-block" /> Engrave
@@ -1459,14 +1472,28 @@ export function DraftingCanvas({
             </span>
           </>
         ) : (
-          <div className="flex items-center gap-3 text-[11px] text-slate-600 whitespace-nowrap">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-slate-600 whitespace-nowrap">
+            <span className="inline-flex items-center gap-3 pr-2.5 border-r border-slate-200 text-slate-700">
+              <span className="flex items-center gap-1.5 font-medium" title="Raw stock boundary around finished panel">
+                <i className={`w-3.5 border-t-2 border-dashed inline-block ${stock.fitsPlate ? 'border-teal-700' : 'border-amber-600'}`} />
+                Stock ({formatDim(stock.stockWidth, unit)} × {formatDim(stock.stockHeight, unit)})
+              </span>
+              <span className="flex items-center gap-1" title="Makera Z1 200 × 200 mm work envelope">
+                <i className={`w-3 border-t border-dashed inline-block ${bedFits ? 'border-slate-400' : 'border-amber-600'}`} />
+                Z1 Bed
+              </span>
+              <span className="flex items-center gap-1" title="Finished cut panel outline">
+                <i className="w-3 h-2 border border-slate-900 bg-slate-200/70 rounded-[1px] inline-block" />
+                Panel
+              </span>
+            </span>
             <span className="font-mono tabular-nums text-slate-900">
               {formatDim(plate.width, unit)} × {formatDim(plate.height, unit)} × {formatDim(plate.thickness, unit)}
             </span>
             <span aria-hidden="true" className="text-slate-300">·</span>
             <span>{material.shortName}</span>
-            <span aria-hidden="true" className="text-slate-300">·</span>
-            <span>Drag switches to reposition · Arrows to nudge</span>
+            <span aria-hidden="true" className="text-slate-300 hidden xl:inline">·</span>
+            <span className="hidden xl:inline">Drag switches · Arrows to nudge</span>
           </div>
         )}
       </div>
