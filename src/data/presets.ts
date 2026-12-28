@@ -15,6 +15,22 @@ export const MAKERA_Z1_SPECS = {
   spindleWatts: 150,
 };
 
+export interface ThicknessPreset {
+  id: string;
+  label: string;
+  inches: number;
+  mm: number;
+}
+
+export const STANDARD_THICKNESS_OPTIONS: ThicknessPreset[] = [
+  { id: '1/16', label: '1/16"', inches: 1 / 16, mm: 25.4 / 16 },
+  { id: '1/8', label: '1/8"', inches: 1 / 8, mm: 25.4 / 8 },
+  { id: '3/16', label: '3/16"', inches: 3 / 16, mm: (3 * 25.4) / 16 },
+  { id: '1/4', label: '1/4"', inches: 1 / 4, mm: 25.4 / 4 },
+  { id: '3/8', label: '3/8"', inches: 3 / 8, mm: (3 * 25.4) / 8 },
+  { id: '1/2', label: '1/2"', inches: 1 / 2, mm: 25.4 / 2 },
+];
+
 export const SWITCH_PRESETS: SwitchPreset[] = [
   {
     id: 'carling-contura',

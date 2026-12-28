@@ -1,5 +1,10 @@
 import { Circle, Plus, RectangleHorizontal, Trash2 } from 'lucide-react';
-import { MAKERA_Z1_SPECS, MATERIAL_LIST, MATERIAL_SPECS } from '../data/presets';
+import {
+  MAKERA_Z1_SPECS,
+  MATERIAL_LIST,
+  MATERIAL_SPECS,
+  STANDARD_THICKNESS_OPTIONS,
+} from '../data/presets';
 import { formatCoord, fromDisplayUnit, toDisplayUnit } from '../lib/geometry';
 import { ENGRAVING_FONTS } from '../lib/vectorFont';
 import {
@@ -70,6 +75,9 @@ export function LeftRail({
   const unitSuffix = unit === 'in' ? 'in' : 'mm';
   const exceedsX = plate.width > MAKERA_Z1_SPECS.workX;
   const exceedsY = plate.height > MAKERA_Z1_SPECS.workY;
+  const matchedThicknessPreset = STANDARD_THICKNESS_OPTIONS.find(
+    (opt) => Math.abs(plate.thickness - opt.mm) < 0.015
+  );
 
   return (
     <aside className="w-[272px] shrink-0 bg-white border-r border-slate-200 flex flex-col min-h-0 overflow-y-auto">
@@ -176,20 +184,54 @@ export function LeftRail({
               }`}
             />
           </div>
-          <div>
-            <label className="block text-[11px] text-slate-600 mb-1">
-              Thickness ({unitSuffix})
-            </label>
-            <NumericInput
-              step={fineStep}
-              min={minDisp(0.5)}
-              max={maxDisp(25)}
-              value={numVal(plate.thickness)}
-              resetKey={unit}
-              ariaLabel={`Thickness (${unitSuffix})`}
-              onCommit={(v) => commitDim('thickness', v)}
-              className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600"
-            />
+          <div className="col-span-2 grid grid-cols-[90px_1fr] gap-2">
+            <div>
+              <label
+                htmlFor="plate-thickness-preset"
+                className="block text-[11px] text-slate-600 mb-1 whitespace-nowrap"
+              >
+                Thickness (in)
+              </label>
+              <select
+                id="plate-thickness-preset"
+                value={matchedThicknessPreset ? matchedThicknessPreset.id : 'custom'}
+                onChange={(e) => {
+                  const preset = STANDARD_THICKNESS_OPTIONS.find(
+                    (opt) => opt.id === e.target.value
+                  );
+                  if (preset) {
+                    onUpdatePlate({ thickness: preset.mm });
+                  }
+                }}
+                className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600 cursor-pointer"
+              >
+                {!matchedThicknessPreset && (
+                  <option value="custom" disabled>
+                    Custom
+                  </option>
+                )}
+                {STANDARD_THICKNESS_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] text-slate-600 mb-1 whitespace-nowrap">
+                Thickness Override ({unitSuffix})
+              </label>
+              <NumericInput
+                step={fineStep}
+                min={minDisp(0.5)}
+                max={maxDisp(25)}
+                value={numVal(plate.thickness)}
+                resetKey={unit}
+                ariaLabel={`Thickness Override (${unitSuffix})`}
+                onCommit={(v) => commitDim('thickness', v)}
+                className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600 focus:ring-1 focus:ring-sky-600"
+              />
+            </div>
           </div>
           <div>
             <label className="block text-[11px] text-slate-600 mb-1">

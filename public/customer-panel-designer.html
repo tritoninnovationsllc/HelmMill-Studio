@@ -166,7 +166,16 @@
           <div class="grid-2">
             <div><label class="field" id="lblW">Width (mm)</label><input type="number" step="1" id="plateW" /></div>
             <div><label class="field" id="lblH">Height (mm)</label><input type="number" step="1" id="plateH" /></div>
-            <div><label class="field" id="lblT">Thickness (mm)</label><input type="number" step="0.1" id="plateT" /></div>
+            <div style="grid-column:span 2;display:grid;grid-template-columns:86px 1fr;gap:8px;">
+              <div>
+                <label class="field" for="plateTPreset" style="white-space:nowrap;">Thickness (in)</label>
+                <select id="plateTPreset" class="mono"></select>
+              </div>
+              <div>
+                <label class="field" id="lblT" for="plateT" style="white-space:nowrap;">Thickness Override (mm)</label>
+                <input type="number" step="0.1" id="plateT" />
+              </div>
+            </div>
             <div><label class="field" id="lblR">Corner R (mm)</label><input type="number" step="0.5" id="plateR" /></div>
           </div>
           <div id="sizeWarn" class="warning-box hidden"></div>
@@ -537,6 +546,15 @@
     return pts.map((p, i) => (i === 0 ? 'M' : 'L') + ' ' + r3(p.x) + ' ' + r3(p.y)).join(' ') + (closed ? ' Z' : '');
   }
 
+  const STANDARD_THICKNESS_OPTIONS = [
+    { id: '1/16', label: '1/16"', mm: 25.4 / 16 },
+    { id: '1/8', label: '1/8"', mm: 25.4 / 8 },
+    { id: '3/16', label: '3/16"', mm: (3 * 25.4) / 16 },
+    { id: '1/4', label: '1/4"', mm: 25.4 / 4 },
+    { id: '3/8', label: '3/8"', mm: (3 * 25.4) / 8 },
+    { id: '1/2', label: '1/2"', mm: 25.4 / 2 },
+  ];
+
   const state = {
     view: '3d', unit: 'mm', snap: true, selectedId: null,
     plate: {
@@ -848,12 +866,16 @@
     const fineStep = isIn ? 0.01 : 0.1;
     document.getElementById('lblW').textContent = `Width (${state.unit})`;
     document.getElementById('lblH').textContent = `Height (${state.unit})`;
-    document.getElementById('lblT').textContent = `Thickness (${state.unit})`;
+    document.getElementById('lblT').textContent = `Thickness Override (${state.unit})`;
     document.getElementById('lblR').textContent = `Corner R (${state.unit})`;
     document.getElementById('lblMountDia').textContent = `Hole Ø (${state.unit})`;
     document.getElementById('lblMountInset').textContent = `Edge Inset (${state.unit})`;
     document.getElementById('plateName').value = state.plate.name;
     const pW = document.getElementById('plateW'), pH = document.getElementById('plateH'), pT = document.getElementById('plateT'), pR = document.getElementById('plateR');
+    const pTPreset = document.getElementById('plateTPreset');
+    const matchedT = STANDARD_THICKNESS_OPTIONS.find((opt) => Math.abs(state.plate.thickness - opt.mm) < 0.015);
+    pTPreset.innerHTML = (!matchedT ? '<option value="custom" disabled>Custom</option>' : '') + STANDARD_THICKNESS_OPTIONS.map((opt) => `<option value="${opt.id}">${opt.label}</option>`).join('');
+    pTPreset.value = matchedT ? matchedT.id : 'custom';
     pW.step = coarseStep; pW.value = dispVal(state.plate.width);
     pH.step = coarseStep; pH.value = dispVal(state.plate.height);
     pT.step = fineStep; pT.value = dispVal(state.plate.thickness);
@@ -954,7 +976,8 @@
   document.getElementById('plateName').onchange = (e) => { if (nameSnap && nameSnap !== snapshot()) pushHistory(nameSnap); state.plate.name = e.target.value; nameSnap = null; renderControls(); };
   document.getElementById('plateW').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.width = Math.max(40, Math.min(350, fromDisp(v))); } renderAll(); };
   document.getElementById('plateH').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.height = Math.max(30, Math.min(350, fromDisp(v))); } renderAll(); };
-  document.getElementById('plateT').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.thickness = Math.max(1, Math.min(20, fromDisp(v))); } renderAll(); };
+  document.getElementById('plateTPreset').onchange = (e) => { const opt = STANDARD_THICKNESS_OPTIONS.find((x) => x.id === e.target.value); if (opt) { pushHistory(); state.plate.thickness = opt.mm; } renderAll(); };
+  document.getElementById('plateT').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.thickness = Math.max(0.5, Math.min(25, fromDisp(v))); } renderAll(); };
   document.getElementById('plateR').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); state.plate.cornerRadius = Math.max(0, Math.min(40, fromDisp(v))); } renderAll(); };
   document.getElementById('borderEnabled').onchange = (e) => { pushHistory(); state.plate.borderEnabled = e.target.checked; renderAll(); };
   let titleSnap = null;
