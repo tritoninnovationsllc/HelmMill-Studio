@@ -22,6 +22,7 @@ import {
   getStockPlacement,
   getSwitchCutoutBounds,
   getSwitchEngravingPolylines,
+  getSwitchInstalledBounds,
   polylineLength,
   polylineToSvgPath,
   round3,
@@ -866,6 +867,7 @@ export function DraftingCanvas({
           {/* Switches & Engraved Labels */}
           {switches.map((sw) => {
             const { w, h, r } = getSwitchCutoutBounds(sw);
+            const installed = getSwitchInstalledBounds(sw);
             const selected = sw.id === selectedId;
             const hasIssue =
               layoutIssues.outOfBoundsIds.has(sw.id) || layoutIssues.overlappingIds.has(sw.id);
@@ -972,6 +974,38 @@ export function DraftingCanvas({
                     }
                     strokeWidth={isBlueprint ? 1.2 * strokeInv : 0.45}
                   />
+                )}
+
+                {/* Installed Switch Bezel / Flange Reference Outline */}
+                {(isBlueprint || selected) && (
+                  sw.shape === 'circle' ? (
+                    <circle
+                      cx={sw.x}
+                      cy={sw.y}
+                      r={installed.w / 2}
+                      fill="none"
+                      stroke={isBlueprint ? '#64748b' : '#94a3b8'}
+                      strokeWidth={0.7 * strokeInv}
+                      strokeDasharray={`${2.4 * strokeInv} ${1.8 * strokeInv}`}
+                      opacity={0.75}
+                      pointerEvents="none"
+                    />
+                  ) : (
+                    <rect
+                      x={sw.x - installed.w / 2}
+                      y={sw.y - installed.h / 2}
+                      width={installed.w}
+                      height={installed.h}
+                      rx={installed.r}
+                      ry={installed.r}
+                      fill="none"
+                      stroke={isBlueprint ? '#64748b' : '#94a3b8'}
+                      strokeWidth={0.7 * strokeInv}
+                      strokeDasharray={`${2.4 * strokeInv} ${1.8 * strokeInv}`}
+                      opacity={0.75}
+                      pointerEvents="none"
+                    />
+                  )
                 )}
 
                 {/* Optional Push-to-Reset Marine Circuit Breaker Hole */}

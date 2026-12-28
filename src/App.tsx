@@ -303,7 +303,6 @@ export default function App() {
 
   const handleApplyLabelToAll = useCallback(
     (
-      labelOffset: number,
       labelHeight: number,
       labelFont: NonNullable<SwitchElement['labelFont']>,
       labelBold: boolean
@@ -313,7 +312,6 @@ export default function App() {
         plate: { ...prev.plate, headerFont: labelFont, headerBold: labelBold },
         switches: prev.switches.map((sw) => ({
           ...sw,
-          labelOffset,
           labelHeight,
           labelFont,
           labelBold,
@@ -650,7 +648,7 @@ export default function App() {
           onDuplicateSwitch={handleDuplicateSwitch}
           onDeleteSwitch={handleDeleteSwitch}
           onUpdateCam={handleUpdateCam}
-          onApplyLabelToAllOffset={handleApplyLabelToAll}
+          onApplyLabelToAll={handleApplyLabelToAll}
         />
       </main>
 

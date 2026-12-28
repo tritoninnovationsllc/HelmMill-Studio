@@ -505,23 +505,60 @@
     const w = sw.rotation === 90 ? sw.height : sw.width, h = sw.rotation === 90 ? sw.width : sw.height;
     return { w, h, r: Math.min(sw.cornerRadius, Math.min(w, h) / 2) };
   }
+  const MIN_BEZEL_TEXT_GAP = 2.0;
+  function getSwitchBaseOverhang(sw) {
+    if (sw.shape === 'circle') {
+      if (sw.presetId === 'aux-28') return { side: 4.0, end: 4.0 };
+      if (sw.presetId === 'toggle-12') return { side: 2.3, end: 2.3 };
+      return { side: 1.7, end: 1.7 };
+    }
+    switch (sw.presetId) {
+      case 'carling-contura': return { side: 1.6, end: 5.7 };
+      case 'heavy-rocker': return { side: 2.0, end: 5.5 };
+      case 'mini-rocker': return { side: 1.6, end: 2.6 };
+      case 'kcd1-rocker': return { side: 1.5, end: 2.2 };
+      default: return { side: 1.6, end: 4.5 };
+    }
+  }
+  function getSwitchInstalledBounds(sw) {
+    const cutout = switchBounds(sw), base = getSwitchBaseOverhang(sw);
+    if (sw.shape === 'circle') {
+      const ov = base.side, d = cutout.w + ov * 2;
+      return { w: d, h: d, overhangX: ov, overhangY: ov, r: d / 2 };
+    }
+    const rot = sw.rotation === 90;
+    const overhangX = rot ? base.end : base.side;
+    const overhangY = rot ? base.side : base.end;
+    return { w: r3(cutout.w + overhangX * 2), h: r3(cutout.h + overhangY * 2), overhangX, overhangY, r: 2.2 };
+  }
+  function minSafeLabelOffset(sw) {
+    const inst = getSwitchInstalledBounds(sw);
+    return r3(Math.ceil((inst.overhangY + MIN_BEZEL_TEXT_GAP) * 2) / 2);
+  }
+  function effectiveLabelOffset(sw) {
+    return Math.max(sw.labelOffset, minSafeLabelOffset(sw));
+  }
   const DEFAULT_BREAKER_DIA = 10.0;
   function getBreakerCapDia(holeDia) {
     const d = Math.max(2, holeDia);
     return r3(Math.max(d + 6.5, 16.5));
   }
   function minSafeBreakerOffset(sw) {
-    const b = switchBounds(sw);
+    const b = switchBounds(sw), inst = getSwitchInstalledBounds(sw);
     const dia = Math.max(2, sw.breakerDiameter !== undefined ? sw.breakerDiameter : DEFAULT_BREAKER_DIA);
     const capRad = getBreakerCapDia(dia) / 2;
     const clearance = 4.0;
-    let lowest = b.h / 2;
+    let lowest = inst.h / 2;
     if (sw.labelPosition !== 'above') {
       const mh = Math.max(1.8, sw.labelHeight), sh = Math.max(1.6, mh * 0.65);
-      const mainTop = b.h / 2 + sw.labelOffset;
+      const effOff = effectiveLabelOffset(sw);
+      const mainTop = b.h / 2 + effOff;
       if (sw.label && sw.label.trim()) lowest = Math.max(lowest, mainTop + mh);
       if (sw.subLabel && sw.subLabel.trim()) lowest = Math.max(lowest, mainTop + mh + Math.max(1.6, mh * 0.48) + sh);
-      if (sw.showUnderline && sw.label && sw.label.trim()) lowest = Math.max(lowest, b.h / 2 + sw.labelOffset * 0.52 + 0.5);
+      if (sw.showUnderline && sw.label && sw.label.trim()) {
+        const ruleGap = effOff - inst.overhangY;
+        lowest = Math.max(lowest, b.h / 2 + inst.overhangY + ruleGap * 0.52 + 0.5);
+      }
     }
     return r3(Math.ceil((lowest + capRad + clearance) * 2) / 2);
   }
@@ -545,11 +582,11 @@
     return list;
   }
   function getSwitchEngraving(sw) {
-    const { w, h } = switchBounds(sw), polylines = [], isBelow = sw.labelPosition !== 'above';
+    const { w, h } = switchBounds(sw), inst = getSwitchInstalledBounds(sw), effOff = effectiveLabelOffset(sw), polylines = [], isBelow = sw.labelPosition !== 'above';
     const fontId = sw.labelFont || state.plate.headerFont || 'block';
     const isBold = sw.labelBold !== undefined ? Boolean(sw.labelBold) : Boolean(state.plate.headerBold);
     const mh = Math.max(1.8, sw.labelHeight), sh = Math.max(1.6, mh * 0.65);
-    const topY = isBelow ? sw.y + h / 2 + sw.labelOffset : sw.y - h / 2 - sw.labelOffset - mh;
+    const topY = isBelow ? sw.y + h / 2 + effOff : sw.y - h / 2 - effOff - mh;
     const main = textToPolylines(sw.label, sw.x, topY, mh, sw.letterSpacing, fontId, isBold);
     polylines.push(...main.polylines);
     const subY = isBelow ? topY + mh + Math.max(1.6, mh * 0.48) : topY - Math.max(1.6, mh * 0.48) - sh;
@@ -558,14 +595,17 @@
       const sub = textToPolylines(sw.subLabel, sw.x, subY, sh, sw.letterSpacing * 0.8, fontId, isBold);
       polylines.push(...sub.polylines); subW = sub.width;
     }
+    let ruleY = null;
     if (sw.showUnderline && sw.label.trim()) {
-      const rw = Math.max(w * 0.85, main.width + 2);
-      const ry = isBelow ? sw.y + h / 2 + sw.labelOffset * 0.52 : sw.y - h / 2 - sw.labelOffset * 0.52;
-      polylines.push([{ x: sw.x - rw / 2, y: ry }, { x: sw.x + rw / 2, y: ry }]);
+      const rw = Math.max(inst.w * 0.9, main.width + 2);
+      const ruleGap = effOff - inst.overhangY;
+      const ruleOff = inst.overhangY + ruleGap * 0.52;
+      ruleY = isBelow ? sw.y + h / 2 + ruleOff : sw.y - h / 2 - ruleOff;
+      polylines.push([{ x: sw.x - rw / 2, y: ruleY }, { x: sw.x + rw / 2, y: ruleY }]);
     }
-    const contentW = Math.max(w, main.width, subW);
-    const minY = Math.min(sw.y - h / 2, sw.label.trim() ? topY : sw.y - h / 2, sw.subLabel.trim() ? subY : sw.y - h / 2);
-    const maxY = Math.max(sw.y + h / 2, sw.label.trim() ? topY + mh : sw.y + h / 2, sw.subLabel.trim() ? subY + sh : sw.y + h / 2);
+    const contentW = Math.max(w, inst.w, main.width, subW);
+    const minY = Math.min(sw.y - inst.h / 2, sw.label.trim() ? topY : sw.y - inst.h / 2, sw.subLabel.trim() ? subY : sw.y - inst.h / 2, ruleY !== null ? ruleY : sw.y - inst.h / 2);
+    const maxY = Math.max(sw.y + inst.h / 2, sw.label.trim() ? topY + mh : sw.y + inst.h / 2, sw.subLabel.trim() ? subY + sh : sw.y + inst.h / 2, ruleY !== null ? ruleY : sw.y + inst.h / 2);
     if (sw.showFrame) {
       const fp = roundedRectPts(sw.x, (minY + maxY) / 2, contentW + 6.4, maxY - minY + 5.6, sw.shape === 'circle' ? 3 : 1.8, 5);
       polylines.push([...fp, fp[0]]);
@@ -932,31 +972,44 @@
       state.switches.forEach((sw) => {
         const isSel = sw.id === state.selectedId;
         hw.push({ depth: projectPt(sw.x, sw.y, thick, W, H, scale).z, draw: () => {
+          const inst = getSwitchInstalledBounds(sw);
           if (sw.shape === 'circle') {
-            const fDia = sw.diameter + 3.4, rOut = sw.diameter - 1.2, cDia = sw.diameter * 0.66;
+            const fDia = inst.w, rOut = sw.diameter - 1.2, cDia = sw.diameter * 0.66;
             trace(circlePts(sw.x + 0.9, sw.y + 1.2, fDia * 1.03, 32), thick + 0.02); ctx3.fillStyle = 'rgba(0,0,0,0.38)'; ctx3.fill();
             const fL = projectPt(sw.x - fDia / 2, sw.y - fDia / 2, thick + 2.4, W, H, scale), fR = projectPt(sw.x + fDia / 2, sw.y + fDia / 2, thick + 2.4, W, H, scale);
             const fg = ctx3.createLinearGradient(fL.x, fL.y, fR.x, fR.y);
-            fg.addColorStop(0, '#f8fafc'); fg.addColorStop(0.3, '#94a3b8'); fg.addColorStop(0.6, '#e2e8f0'); fg.addColorStop(1, '#475569');
-            drawPrism(circlePts(sw.x, sw.y, fDia, 32), thick, thick + 2.4, fg, '#64748b', isSel ? '#0284c7' : '#334155', isSel ? 1.6 : 0.8);
+            if (sw.presetId === 'aux-28') {
+              fg.addColorStop(0, '#334155'); fg.addColorStop(0.45, '#1e293b'); fg.addColorStop(1, '#0b1120');
+            } else {
+              fg.addColorStop(0, '#f8fafc'); fg.addColorStop(0.3, '#94a3b8'); fg.addColorStop(0.6, '#e2e8f0'); fg.addColorStop(1, '#475569');
+            }
+            drawPrism(circlePts(sw.x, sw.y, fDia, 32), thick, thick + 2.4, fg, sw.presetId === 'aux-28' ? '#090e17' : '#64748b', isSel ? '#0284c7' : '#334155', isSel ? 1.6 : 0.8);
             trace(circlePts(sw.x, sw.y, rOut, 32), thick + 2.45); ctx3.fillStyle = '#0f172a'; ctx3.fill();
             const ledDia = (rOut + cDia) / 2, ledW = Math.max(1.2, ((rOut - cDia) / 2) * scale * 0.56);
             if (state.backlit) { ctx3.save(); trace(circlePts(sw.x, sw.y, ledDia, 32), thick + 2.52); ctx3.strokeStyle = '#38bdf8'; ctx3.lineWidth = ledW * 1.9; ctx3.globalAlpha = 0.35; ctx3.stroke(); ctx3.restore(); }
             trace(circlePts(sw.x, sw.y, ledDia, 32), thick + 2.55); ctx3.strokeStyle = state.backlit ? '#7dd3fc' : '#64748b'; ctx3.lineWidth = ledW; ctx3.stroke();
             const cL = projectPt(sw.x - cDia / 2, sw.y - cDia / 2, thick + 3.5, W, H, scale), cR = projectPt(sw.x + cDia / 2, sw.y + cDia / 2, thick + 3.5, W, H, scale);
             const cg = ctx3.createLinearGradient(cL.x, cL.y, cR.x, cR.y);
-            cg.addColorStop(0, '#cbd5e1'); cg.addColorStop(0.45, '#f8fafc'); cg.addColorStop(1, '#64748b');
+            if (sw.presetId === 'aux-28') {
+              cg.addColorStop(0, '#1e293b'); cg.addColorStop(0.55, '#0f172a'); cg.addColorStop(1, '#334155');
+            } else {
+              cg.addColorStop(0, '#cbd5e1'); cg.addColorStop(0.45, '#f8fafc'); cg.addColorStop(1, '#64748b');
+            }
             drawPrism(circlePts(sw.x, sw.y, cDia, 28), thick + 2.4, thick + 3.5, cg, '#475569', '#334155', 0.7);
           } else {
             const b = switchBounds(sw), rot = sw.rotation === 90;
-            const bw = b.w + (rot ? 11.4 : 3.2), bh = b.h + (rot ? 3.2 : 11.4);
-            trace(roundedRectPts(sw.x + 1.1, sw.y + 1.4, bw * 1.02, bh * 1.02, 2.4, 5), thick + 0.02); ctx3.fillStyle = 'rgba(0,0,0,0.42)'; ctx3.fill();
+            const bw = inst.w, bh = inst.h;
+            trace(roundedRectPts(sw.x + 1.1, sw.y + 1.4, bw * 1.02, bh * 1.02, inst.r + 0.2, 5), thick + 0.02); ctx3.fillStyle = 'rgba(0,0,0,0.42)'; ctx3.fill();
             const bTL = projectPt(sw.x - bw / 2, sw.y - bh / 2, thick + 3.2, W, H, scale), bBR = projectPt(sw.x + bw / 2, sw.y + bh / 2, thick + 3.2, W, H, scale);
             const bg = ctx3.createLinearGradient(bTL.x, bTL.y, bBR.x, bBR.y);
             bg.addColorStop(0, '#334155'); bg.addColorStop(0.4, '#1e293b'); bg.addColorStop(1, '#0b1120');
-            drawPrism(roundedRectPts(sw.x, sw.y, bw, bh, 2.2, 6), thick, thick + 3.2, bg, '#090e17', isSel ? '#0284c7' : '#3f4b5e', isSel ? 1.8 : 0.9);
-            trace(roundedRectPts(sw.x, sw.y, b.w + (rot ? 4.4 : 0.6), b.h + (rot ? 0.6 : 4.4), 1.2, 4), thick + 3.24); ctx3.fillStyle = '#020617'; ctx3.fill();
-            const pw = b.w - (rot ? -2.2 : 1.0), ph = b.h - (rot ? 1.0 : -2.2);
+            drawPrism(roundedRectPts(sw.x, sw.y, bw, bh, inst.r, 6), thick, thick + 3.2, bg, '#090e17', isSel ? '#0284c7' : '#3f4b5e', isSel ? 1.8 : 0.9);
+            const endMoat = Math.min(2.2, Math.max(0.4, (rot ? inst.overhangX : inst.overhangY) * 0.52));
+            const sideMoat = Math.min(0.4, Math.max(0.15, (rot ? inst.overhangY : inst.overhangX) * 0.3));
+            const mw = b.w + (rot ? endMoat * 2 : sideMoat * 2), mh = b.h + (rot ? sideMoat * 2 : endMoat * 2);
+            trace(roundedRectPts(sw.x, sw.y, mw, mh, 1.2, 4), thick + 3.24); ctx3.fillStyle = '#020617'; ctx3.fill();
+            const pw = Math.min(mw - 0.8, b.w - (rot ? -Math.min(2.2, endMoat * 1.1) : 1.0));
+            const ph = Math.min(mh - 0.8, b.h - (rot ? 1.0 : -Math.min(2.2, endMoat * 1.1)));
             const pTL = projectPt(sw.x - pw / 2, sw.y - ph / 2, thick + 6.2, W, H, scale), pBR = projectPt(sw.x + pw / 2, sw.y + ph / 2, thick + 6.2, W, H, scale);
             const pg = ctx3.createLinearGradient(pTL.x, pTL.y, pBR.x, pBR.y);
             pg.addColorStop(0, '#475569'); pg.addColorStop(0.28, '#1e293b'); pg.addColorStop(0.55, '#0f172a'); pg.addColorStop(0.84, '#1e293b'); pg.addColorStop(1, '#334155');
@@ -1022,7 +1075,7 @@
           .polylines.map((p) => `<path d="${polyToPath(p, false)}" fill="none" stroke="${mat.engrave}" stroke-width="${0.42 * (state.plate.headerBold ? 1.22 : 1)}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none" />`).join('') : '';
     const mountSvg = mountingHoles(state.plate).map((m) => `<circle cx="${m.x}" cy="${m.y}" r="${state.plate.mountingHoleDiameter / 2}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.4" pointer-events="none" />`).join('');
     const switchesSvg = state.switches.map((sw) => {
-      const b = switchBounds(sw), eng = getSwitchEngraving(sw), sel = sw.id === state.selectedId;
+      const b = switchBounds(sw), inst = getSwitchInstalledBounds(sw), eng = getSwitchEngraving(sw), sel = sw.id === state.selectedId;
       const br = getBreakerHole(sw), bRad = br ? br.diameter / 2 : 0;
       const isSwBold = sw.labelBold !== undefined ? Boolean(sw.labelBold) : Boolean(state.plate.headerBold);
       const hitX = Math.min(sw.x - b.w / 2, eng.bounds.minX, br ? br.x - bRad : Infinity) - 2.5;
@@ -1032,11 +1085,16 @@
       const hole = sw.shape === 'circle'
         ? `<circle cx="${sw.x}" cy="${sw.y}" r="${sw.diameter / 2}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.45" />`
         : `<rect x="${sw.x - b.w / 2}" y="${sw.y - b.h / 2}" width="${b.w}" height="${b.h}" rx="${b.r}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.45" />`;
+      const bezelRef = sel
+        ? (sw.shape === 'circle'
+          ? `<circle cx="${sw.x}" cy="${sw.y}" r="${inst.w / 2}" fill="none" stroke="#94a3b8" stroke-width="${0.7 * inv}" stroke-dasharray="${2.4 * inv} ${1.8 * inv}" opacity="0.75" pointer-events="none" />`
+          : `<rect x="${sw.x - inst.w / 2}" y="${sw.y - inst.h / 2}" width="${inst.w}" height="${inst.h}" rx="${inst.r}" fill="none" stroke="#94a3b8" stroke-width="${0.7 * inv}" stroke-dasharray="${2.4 * inv} ${1.8 * inv}" opacity="0.75" pointer-events="none" />`)
+        : '';
       const breakerSvg = br
         ? `<circle cx="${br.x}" cy="${br.y}" r="${bRad}" fill="#e2e8f0" stroke="${mat.wall}" stroke-width="0.45" />${sel ? `<circle cx="${br.x}" cy="${br.y}" r="${br.capDiameter / 2}" fill="none" stroke="#64748b" stroke-width="${0.7 * inv}" stroke-dasharray="${2.2 * inv} ${1.8 * inv}" opacity="0.7" /><line x1="${br.x - br.capDiameter / 2 - 1.5}" y1="${br.y}" x2="${br.x + br.capDiameter / 2 + 1.5}" y2="${br.y}" stroke="#0284c7" stroke-width="${0.65 * inv}" stroke-dasharray="${2.4 * inv} ${1.8 * inv}" opacity="0.75" /><line x1="${br.x}" y1="${sw.y}" x2="${br.x}" y2="${br.y + br.capDiameter / 2 + 1.5}" stroke="#0284c7" stroke-width="${0.6 * inv}" stroke-dasharray="${2.4 * inv} ${1.8 * inv}" opacity="0.6" />` : ''}`
         : '';
       const engPaths = eng.polylines.map((p) => `<path d="${polyToPath(p, false)}" fill="none" stroke="${mat.engrave}" stroke-width="${0.42 * (isSwBold ? 1.22 : 1)}" stroke-linecap="round" stroke-linejoin="round" />`).join('');
-      return `<g data-sw="${sw.id}" style="cursor:move;"><rect x="${hitX}" y="${hitY}" width="${hitW}" height="${hitH}" fill="${sel ? 'rgba(2,132,199,0.09)' : 'transparent'}" stroke="${sel ? '#0284c7' : 'none'}" stroke-width="${1.3 * inv}" rx="1.4" />${hole}${breakerSvg}<g pointer-events="none">${engPaths}</g></g>`;
+      return `<g data-sw="${sw.id}" style="cursor:move;"><rect x="${hitX}" y="${hitY}" width="${hitW}" height="${hitH}" fill="${sel ? 'rgba(2,132,199,0.09)' : 'transparent'}" stroke="${sel ? '#0284c7' : 'none'}" stroke-width="${1.3 * inv}" rx="1.4" />${hole}${bezelRef}${breakerSvg}<g pointer-events="none">${engPaths}</g></g>`;
     }).join('');
     const defs2d = `<defs><pattern id="teak-tex" width="48" height="10" patternUnits="userSpaceOnUse"><path d="M0 2 Q12 1.2 24 2 T48 2" fill="none" stroke="#3b200c" stroke-opacity="0.22" stroke-width="0.7" /><path d="M0 5 Q16 5.9 32 5 T48 5" fill="none" stroke="#d8a26a" stroke-opacity="0.18" stroke-width="0.6" /><path d="M0 8 Q14 7.3 28 8 T48 8" fill="none" stroke="#3b200c" stroke-opacity="0.18" stroke-width="0.55" /></pattern><pattern id="brushed-tex" width="24" height="4" patternUnits="userSpaceOnUse"><line x1="0" y1="1" x2="24" y2="1" stroke="#fff" stroke-opacity="0.16" stroke-width="0.5" /><line x1="0" y1="3" x2="24" y2="3" stroke="#000" stroke-opacity="0.06" stroke-width="0.5" /></pattern></defs>`;
     const texOverlay = mat.id === 'teak-wood'
@@ -1146,8 +1204,10 @@
     const brMinSafe = minSafeBreakerOffset(sw);
     const brOffset = Math.max(brMinSafe, sw.breakerOffset !== undefined ? sw.breakerOffset : brMinSafe);
     const textBelow = sw.labelPosition !== 'above';
+    const loMinSafe = minSafeLabelOffset(sw);
+    const loEffective = effectiveLabelOffset(sw);
     const brSection = `<div class="section" style="display:flex;flex-direction:column;gap:8px;"><div class="check-row" style="padding:0;"><div><div class="section-title">Push-to-Reset Breaker</div><div class="hint">Hole mounted below switch cutout</div></div><button type="button" role="switch" aria-checked="${brOn}" aria-label="Enable push-to-reset breaker hole" class="toggle-switch ${brOn ? 'on' : ''}" id="swBreakerOn"></button></div>${brOn ? `<div class="grid-2"><div><label class="field" title="Center-to-center distance downward from switch cutout center">Radial Offset (${state.unit})</label><input type="number" step="${medStep}" min="${dispVal(brMinSafe)}" id="swBreakerOff" value="${dispVal(brOffset)}" /></div><div><label class="field" title="Mounting hole diameter (default 10 mm / 3/8&quot; breaker)">Breaker Ø (${state.unit})</label><input type="number" step="${fineStep}" id="swBreakerDia" value="${dispVal(brDia)}" /></div></div><div class="hint" style="font-size:10px;line-height:1.35;">Min ${dispVal(brMinSafe)} ${state.unit} to clear Ø${dispVal(brCapDia)} ${state.unit} silicone cap${textBelow ? ' &amp; below-hole text' : ''}.</div>` : ''}</div>`;
-    host.innerHTML = `<div class="section" style="display:flex;align-items:center;justify-content:space-between;"><div><div class="section-title">${sw.shape === 'rocker' ? 'Rocker Switch' : 'Circular Switch'}</div><div class="hint mono">${sw.shape === 'circle' ? 'Ø ' + dispVal(sw.diameter) : dispVal(sw.width) + ' × ' + dispVal(sw.height)} ${state.unit}</div></div><div style="display:flex;gap:4px;"><button class="btn-secondary" id="dupSwBtn" type="button" style="padding:4px 8px;">Copy</button><button class="btn-secondary btn-danger" id="delSwBtn" type="button" style="padding:4px 8px;">Delete</button></div></div><div class="section" style="display:flex;flex-direction:column;gap:8px;"><div class="seg-group"><button class="seg-btn ${sw.shape === 'rocker' ? 'active' : ''}" data-shape="rocker" type="button">Rectangular</button><button class="seg-btn ${sw.shape === 'circle' ? 'active' : ''}" data-shape="circle" type="button">Circular</button></div><div><label class="field">Switch Size Preset</label><select id="swPreset">${presets.map((p) => `<option value="${p.id}" ${p.id === sw.presetId ? 'selected' : ''}>${p.name}</option>`).join('')}</select></div><div class="grid-2"><div><label class="field">Center X (${state.unit})</label><input type="number" step="${medStep}" id="swX" value="${dispVal(sw.x)}" /></div><div><label class="field">Center Y (${state.unit})</label><input type="number" step="${medStep}" id="swY" value="${dispVal(sw.y)}" /></div></div>${sw.shape === 'rocker' ? `<div class="grid-3"><div><label class="field">W (${state.unit})</label><input type="number" step="${fineStep}" id="swW" value="${dispVal(sw.width)}" /></div><div><label class="field">H (${state.unit})</label><input type="number" step="${fineStep}" id="swH" value="${dispVal(sw.height)}" /></div><div><label class="field">R (${state.unit})</label><input type="number" step="${fineStep}" id="swR" value="${dispVal(sw.cornerRadius)}" /></div></div><button class="btn-secondary" id="rotSwBtn" type="button">Rotate 90° (${sw.rotation === 0 ? 'Vertical' : 'Horizontal'})</button>` : `<div><label class="field">Hole Diameter (${state.unit})</label><input type="number" step="${fineStep}" id="swDia" value="${dispVal(sw.diameter)}" /></div>`}</div>${brSection}<div class="section" style="display:flex;flex-direction:column;gap:8px;"><div class="section-title">Engraved Label</div><div><label class="field">Function Text</label><input type="text" id="swLabel" class="mono" style="text-transform:uppercase;" value="${(sw.label || '').replace(/"/g, '&quot;')}" placeholder="e.g. NAV LTS" /></div><div><label class="field">Sub-Label (Optional)</label><input type="text" id="swSub" class="mono" style="text-transform:uppercase;" value="${(sw.subLabel || '').replace(/"/g, '&quot;')}" placeholder="e.g. 15A" /></div><div><label class="field" for="swFont">Text Font</label><select id="swFont">${ENGRAVING_FONTS.map((f) => `<option value="${f.id}" ${f.id === swFont ? 'selected' : ''}>${f.name}</option>`).join('')}</select></div><div class="check-row"><span>Bold text</span><button type="button" role="switch" aria-checked="${swBold}" aria-label="Bold text" class="toggle-switch ${swBold ? 'on' : ''}" id="swBold"></button></div><div class="seg-group"><button class="seg-btn ${sw.labelPosition !== 'above' ? 'active' : ''}" data-lpos="below" type="button">Below Hole</button><button class="seg-btn ${sw.labelPosition === 'above' ? 'active' : ''}" data-lpos="above" type="button">Above Hole</button></div><div class="grid-2"><div><label class="field">Text Size (${state.unit})</label><input type="number" step="${fineStep}" id="swLH" value="${dispVal(sw.labelHeight)}" /></div><div><label class="field">Gap (${state.unit})</label><input type="number" step="${fineStep}" id="swLO" value="${dispVal(sw.labelOffset)}" /></div></div><label class="check-row"><span>Divider rule under hole</span><input type="checkbox" id="swUnder" ${sw.showUnderline ? 'checked' : ''} /></label><label class="check-row"><span>Outline frame</span><input type="checkbox" id="swFrame" ${sw.showFrame ? 'checked' : ''} /></label><button class="btn-secondary" id="matchLabelAllBtn" type="button" style="font-size:11px;padding:6px 8px;">Match font, bold, size &amp; gap across all</button><div><div class="hint">Quick Marine Functions</div><div class="quick-labels">${MARINE_LABELS.map((l) => `<button type="button" class="chip-btn ${sw.label.toUpperCase() === l ? 'active' : ''}" data-ql="${l}">${l}</button>`).join('')}</div></div></div>`;
+    host.innerHTML = `<div class="section" style="display:flex;align-items:center;justify-content:space-between;"><div><div class="section-title">${sw.shape === 'rocker' ? 'Rocker Switch' : 'Circular Switch'}</div><div class="hint mono">${sw.shape === 'circle' ? 'Ø ' + dispVal(sw.diameter) : dispVal(sw.width) + ' × ' + dispVal(sw.height)} ${state.unit}</div></div><div style="display:flex;gap:4px;"><button class="btn-secondary" id="dupSwBtn" type="button" style="padding:4px 8px;">Copy</button><button class="btn-secondary btn-danger" id="delSwBtn" type="button" style="padding:4px 8px;">Delete</button></div></div><div class="section" style="display:flex;flex-direction:column;gap:8px;"><div class="seg-group"><button class="seg-btn ${sw.shape === 'rocker' ? 'active' : ''}" data-shape="rocker" type="button">Rectangular</button><button class="seg-btn ${sw.shape === 'circle' ? 'active' : ''}" data-shape="circle" type="button">Circular</button></div><div><label class="field">Switch Size Preset</label><select id="swPreset">${presets.map((p) => `<option value="${p.id}" ${p.id === sw.presetId ? 'selected' : ''}>${p.name}</option>`).join('')}</select></div><div class="grid-2"><div><label class="field">Center X (${state.unit})</label><input type="number" step="${medStep}" id="swX" value="${dispVal(sw.x)}" /></div><div><label class="field">Center Y (${state.unit})</label><input type="number" step="${medStep}" id="swY" value="${dispVal(sw.y)}" /></div></div>${sw.shape === 'rocker' ? `<div class="grid-3"><div><label class="field">W (${state.unit})</label><input type="number" step="${fineStep}" id="swW" value="${dispVal(sw.width)}" /></div><div><label class="field">H (${state.unit})</label><input type="number" step="${fineStep}" id="swH" value="${dispVal(sw.height)}" /></div><div><label class="field">R (${state.unit})</label><input type="number" step="${fineStep}" id="swR" value="${dispVal(sw.cornerRadius)}" /></div></div><button class="btn-secondary" id="rotSwBtn" type="button">Rotate 90° (${sw.rotation === 0 ? 'Vertical' : 'Horizontal'})</button>` : `<div><label class="field">Hole Diameter (${state.unit})</label><input type="number" step="${fineStep}" id="swDia" value="${dispVal(sw.diameter)}" /></div>`}</div>${brSection}<div class="section" style="display:flex;flex-direction:column;gap:8px;"><div class="section-title">Engraved Label</div><div><label class="field">Function Text</label><input type="text" id="swLabel" class="mono" style="text-transform:uppercase;" value="${(sw.label || '').replace(/"/g, '&quot;')}" placeholder="e.g. NAV LTS" /></div><div><label class="field">Sub-Label (Optional)</label><input type="text" id="swSub" class="mono" style="text-transform:uppercase;" value="${(sw.subLabel || '').replace(/"/g, '&quot;')}" placeholder="e.g. 15A" /></div><div><label class="field" for="swFont">Text Font</label><select id="swFont">${ENGRAVING_FONTS.map((f) => `<option value="${f.id}" ${f.id === swFont ? 'selected' : ''}>${f.name}</option>`).join('')}</select></div><div class="check-row"><span>Bold text</span><button type="button" role="switch" aria-checked="${swBold}" aria-label="Bold text" class="toggle-switch ${swBold ? 'on' : ''}" id="swBold"></button></div><div class="seg-group"><button class="seg-btn ${sw.labelPosition !== 'above' ? 'active' : ''}" data-lpos="below" type="button">Below Hole</button><button class="seg-btn ${sw.labelPosition === 'above' ? 'active' : ''}" data-lpos="above" type="button">Above Hole</button></div><div class="grid-2"><div><label class="field">Text Size (${state.unit})</label><input type="number" step="${fineStep}" id="swLH" value="${dispVal(sw.labelHeight)}" /></div><div><label class="field" title="Distance from cutout edge to engraved text (enforces minimum bezel clearance)">Gap from Hole (${state.unit})</label><input type="number" step="${fineStep}" min="${dispVal(loMinSafe)}" id="swLO" value="${dispVal(loEffective)}" /></div></div><div class="hint" style="font-size:10px;line-height:1.35;">Min ${dispVal(loMinSafe)} ${state.unit} to clear installed switch bezel.</div><label class="check-row"><span>Divider rule under hole</span><input type="checkbox" id="swUnder" ${sw.showUnderline ? 'checked' : ''} /></label><label class="check-row"><span>Outline frame</span><input type="checkbox" id="swFrame" ${sw.showFrame ? 'checked' : ''} /></label><button class="btn-secondary" id="matchLabelAllBtn" type="button" style="font-size:11px;padding:6px 8px;">Match font, bold &amp; size across all</button><div><div class="hint">Quick Marine Functions</div><div class="quick-labels">${MARINE_LABELS.map((l) => `<button type="button" class="chip-btn ${sw.label.toUpperCase() === l ? 'active' : ''}" data-ql="${l}">${l}</button>`).join('')}</div></div></div>`;
     document.getElementById('dupSwBtn').onclick = () => { pushHistory(); const copy = { ...sw, id: 'sw-' + Date.now(), x: Math.min(state.plate.width - 15, r3(sw.x + 28)) }; state.switches.push(copy); state.selectedId = copy.id; renderAll(); };
     document.getElementById('delSwBtn').onclick = () => { pushHistory(); state.switches = state.switches.filter((s) => s.id !== sw.id); state.selectedId = null; renderAll(); };
     document.getElementById('swBreakerOn').onclick = () => { pushHistory(); sw.breakerEnabled = !brOn; if (sw.breakerOffset === undefined) sw.breakerOffset = brMinSafe; if (sw.breakerDiameter === undefined) sw.breakerDiameter = DEFAULT_BREAKER_DIA; renderAll(); };
@@ -1179,10 +1239,10 @@
     document.getElementById('swBold').onclick = () => { pushHistory(); sw.labelBold = !swBold; renderAll(); };
     host.querySelectorAll('[data-lpos]').forEach((b) => b.onclick = () => { if (sw.labelPosition === b.dataset.lpos) return; pushHistory(); sw.labelPosition = b.dataset.lpos; renderAll(); });
     document.getElementById('swLH').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.labelHeight = Math.max(2, Math.min(12, fromDisp(v))); } renderAll(); };
-    document.getElementById('swLO').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.labelOffset = Math.max(1.5, Math.min(25, fromDisp(v))); } renderAll(); };
+    document.getElementById('swLO').onchange = (e) => { const v = parseFloat(e.target.value); if (isFinite(v)) { pushHistory(); sw.labelOffset = Math.max(loMinSafe, Math.min(30, fromDisp(v))); } renderAll(); };
     document.getElementById('swUnder').onchange = (e) => { pushHistory(); sw.showUnderline = e.target.checked; renderAll(); };
     document.getElementById('swFrame').onchange = (e) => { pushHistory(); sw.showFrame = e.target.checked; renderAll(); };
-    document.getElementById('matchLabelAllBtn').onclick = () => { pushHistory(); const f = sw.labelFont || state.plate.headerFont || 'block'; state.plate.headerFont = f; state.plate.headerBold = swBold; state.switches.forEach((s) => { s.labelFont = f; s.labelBold = swBold; s.labelHeight = sw.labelHeight; s.labelOffset = sw.labelOffset; }); renderAll(); };
+    document.getElementById('matchLabelAllBtn').onclick = () => { pushHistory(); const f = sw.labelFont || state.plate.headerFont || 'block'; state.plate.headerFont = f; state.plate.headerBold = swBold; state.switches.forEach((s) => { s.labelFont = f; s.labelBold = swBold; s.labelHeight = sw.labelHeight; }); renderAll(); };
     host.querySelectorAll('[data-ql]').forEach((b) => b.onclick = () => { if (sw.label === b.dataset.ql) return; pushHistory(); sw.label = b.dataset.ql; renderAll(); });
   }
 

@@ -54,6 +54,97 @@ export function getSwitchCutoutBounds(sw: SwitchElement): {
   return { w, h, r: Math.min(sw.cornerRadius, maxR) };
 }
 
+/** Minimum clearance (mm) between an installed switch bezel/flange outer edge and engraved text */
+export const MIN_BEZEL_TEXT_GAP = 2.0;
+
+/**
+ * Installed hardware bezel/flange overhang beyond the cutout edge (mm) for each switch preset.
+ * Used as the single source of truth for both 3D hardware rendering and engraved text clearance.
+ */
+function getSwitchBaseOverhang(sw: SwitchElement): { side: number; end: number } {
+  if (sw.shape === 'circle') {
+    switch (sw.presetId) {
+      case 'aux-28':
+        // 12V socket / USB outlet outer trim bezel (~36.6 mm OD on 28.6 mm hole)
+        return { side: 4.0, end: 4.0 };
+      case 'toggle-12':
+        // Hex nut / waterproof toggle boot flange (~16.8 mm OD on 12.2 mm hole)
+        return { side: 2.3, end: 2.3 };
+      case 'push-16':
+      case 'push-19':
+      case 'push-22':
+      case 'custom-circle':
+      default:
+        // Stainless anti-vandal pushbutton flange (+3.4 mm OD)
+        return { side: 1.7, end: 1.7 };
+    }
+  }
+
+  // Rectangular rocker switches (unrotated orientation: vertical, guard ears on top/bottom ends)
+  switch (sw.presetId) {
+    case 'carling-contura':
+      // Carling Contura II/III/V bezel (~24.3 × 48.2 mm on 21.1 × 36.8 mm cutout)
+      return { side: 1.6, end: 5.7 };
+    case 'heavy-rocker':
+      // Wide heavy-duty dual-pole marine rocker bezel (~29.0 × 48.2 mm)
+      return { side: 2.0, end: 5.5 };
+    case 'mini-rocker':
+      // Blue Sea compact mini rocker bezel (~17.0 × 24.4 mm)
+      return { side: 1.6, end: 2.6 };
+    case 'kcd1-rocker':
+      // Standard KCD1 snap-in rocker flange (~16.0 × 23.6 mm)
+      return { side: 1.5, end: 2.2 };
+    case 'custom-rocker':
+    default:
+      // Conservative fallback overhang for custom rectangular switches
+      return { side: 1.6, end: 4.5 };
+  }
+}
+
+/**
+ * Effective outer footprint (mm) of the installed switch bezel/flange on the plate face,
+ * accounting for switch preset and 90° rotation.
+ */
+export function getSwitchInstalledBounds(sw: SwitchElement): {
+  w: number;
+  h: number;
+  overhangX: number;
+  overhangY: number;
+  r: number;
+} {
+  const cutout = getSwitchCutoutBounds(sw);
+  const base = getSwitchBaseOverhang(sw);
+  if (sw.shape === 'circle') {
+    const overhang = base.side;
+    const d = cutout.w + overhang * 2;
+    return { w: d, h: d, overhangX: overhang, overhangY: overhang, r: d / 2 };
+  }
+  const rotated = sw.rotation === 90;
+  const overhangX = rotated ? base.end : base.side;
+  const overhangY = rotated ? base.side : base.end;
+  return {
+    w: round3(cutout.w + overhangX * 2),
+    h: round3(cutout.h + overhangY * 2),
+    overhangX,
+    overhangY,
+    r: 2.2,
+  };
+}
+
+/**
+ * Minimum safe `labelOffset` (mm from cutout edge) so engraved text clears the
+ * installed switch bezel/flange with a clean margin.
+ */
+export function getMinSafeLabelOffset(sw: SwitchElement): number {
+  const installed = getSwitchInstalledBounds(sw);
+  return round3(Math.ceil((installed.overhangY + MIN_BEZEL_TEXT_GAP) * 2) / 2);
+}
+
+/** Effective label offset (mm from cutout edge), honoring user customization above the bezel floor */
+export function getEffectiveLabelOffset(sw: SwitchElement): number {
+  return Math.max(sw.labelOffset, getMinSafeLabelOffset(sw));
+}
+
 /** Default mounting hole diameter (mm) for 3/8"-24 push-to-reset marine circuit breakers */
 export const DEFAULT_BREAKER_HOLE_DIAMETER = 10.0;
 
@@ -65,21 +156,23 @@ export function getBreakerCapDiameter(holeDiameter: number): number {
 
 /**
  * Minimum safe center-to-center downward offset (mm) from the switch cutout center
- * to the breaker hole center so the silicone cap clears the switch cutout and any
- * engraved text placed below the hole.
+ * to the breaker hole center so the silicone cap clears the installed switch bezel
+ * and any engraved text placed below the hole.
  */
 export function getMinSafeBreakerOffset(sw: SwitchElement): number {
   const { h } = getSwitchCutoutBounds(sw);
+  const installed = getSwitchInstalledBounds(sw);
   const dia = Math.max(2, sw.breakerDiameter ?? DEFAULT_BREAKER_HOLE_DIAMETER);
   const capRadius = getBreakerCapDiameter(dia) / 2;
   const clearance = 4.0;
 
-  let lowestEdgeFromCenter = h / 2;
+  let lowestEdgeFromCenter = installed.h / 2;
 
   if (sw.labelPosition !== 'above') {
     const mainHeight = Math.max(1.8, sw.labelHeight);
     const subHeight = Math.max(1.6, mainHeight * 0.65);
-    const mainTopFromCenter = h / 2 + sw.labelOffset;
+    const effectiveOffset = getEffectiveLabelOffset(sw);
+    const mainTopFromCenter = h / 2 + effectiveOffset;
     if (sw.label && sw.label.trim()) {
       lowestEdgeFromCenter = Math.max(lowestEdgeFromCenter, mainTopFromCenter + mainHeight);
     }
@@ -88,7 +181,11 @@ export function getMinSafeBreakerOffset(sw: SwitchElement): number {
       lowestEdgeFromCenter = Math.max(lowestEdgeFromCenter, subTopFromCenter + subHeight);
     }
     if (sw.showUnderline && sw.label && sw.label.trim()) {
-      lowestEdgeFromCenter = Math.max(lowestEdgeFromCenter, h / 2 + sw.labelOffset * 0.52 + 0.5);
+      const ruleGap = effectiveOffset - installed.overhangY;
+      lowestEdgeFromCenter = Math.max(
+        lowestEdgeFromCenter,
+        h / 2 + installed.overhangY + ruleGap * 0.52 + 0.5
+      );
     }
   }
 
@@ -227,6 +324,8 @@ export function getSwitchEngravingPolylines(sw: SwitchElement): {
   totalBounds: { minX: number; minY: number; maxX: number; maxY: number };
 } {
   const { w, h } = getSwitchCutoutBounds(sw);
+  const installed = getSwitchInstalledBounds(sw);
+  const effectiveOffset = getEffectiveLabelOffset(sw);
   const polylines: Polyline[] = [];
 
   const isBelow = sw.labelPosition !== 'above';
@@ -234,8 +333,8 @@ export function getSwitchEngravingPolylines(sw: SwitchElement): {
   const subHeight = Math.max(1.6, mainHeight * 0.65);
 
   const labelTopY = isBelow
-    ? sw.y + h / 2 + sw.labelOffset
-    : sw.y - h / 2 - sw.labelOffset - mainHeight;
+    ? sw.y + h / 2 + effectiveOffset
+    : sw.y - h / 2 - effectiveOffset - mainHeight;
 
   const fontId = sw.labelFont ?? 'block';
   const isBold = Boolean(sw.labelBold);
@@ -253,27 +352,32 @@ export function getSwitchEngravingPolylines(sw: SwitchElement): {
     subWidth = subRes.width;
   }
 
+  let ruleY: number | null = null;
   if (sw.showUnderline && sw.label.trim()) {
-    const ruleW = Math.max(w * 0.85, mainRes.width + 2);
-    const ruleY = isBelow
-      ? sw.y + h / 2 + sw.labelOffset * 0.52
-      : sw.y - h / 2 - sw.labelOffset * 0.52;
+    const ruleW = Math.max(installed.w * 0.9, mainRes.width + 2);
+    const ruleGap = effectiveOffset - installed.overhangY;
+    const ruleOffset = installed.overhangY + ruleGap * 0.52;
+    ruleY = isBelow
+      ? sw.y + h / 2 + ruleOffset
+      : sw.y - h / 2 - ruleOffset;
     polylines.push([
       { x: sw.x - ruleW / 2, y: ruleY },
       { x: sw.x + ruleW / 2, y: ruleY },
     ]);
   }
 
-  const contentW = Math.max(w, mainRes.width, subWidth);
+  const contentW = Math.max(w, installed.w, mainRes.width, subWidth);
   const topEdge = Math.min(
-    sw.y - h / 2,
-    sw.label.trim() ? labelTopY : sw.y - h / 2,
-    sw.subLabel.trim() ? subLabelTopY : sw.y - h / 2
+    sw.y - installed.h / 2,
+    sw.label.trim() ? labelTopY : sw.y - installed.h / 2,
+    sw.subLabel.trim() ? subLabelTopY : sw.y - installed.h / 2,
+    ruleY !== null ? ruleY : sw.y - installed.h / 2
   );
   const bottomEdge = Math.max(
-    sw.y + h / 2,
-    sw.label.trim() ? labelTopY + mainHeight : sw.y + h / 2,
-    sw.subLabel.trim() ? subLabelTopY + subHeight : sw.y + h / 2
+    sw.y + installed.h / 2,
+    sw.label.trim() ? labelTopY + mainHeight : sw.y + installed.h / 2,
+    sw.subLabel.trim() ? subLabelTopY + subHeight : sw.y + installed.h / 2,
+    ruleY !== null ? ruleY : sw.y + installed.h / 2
   );
 
   if (sw.showFrame) {

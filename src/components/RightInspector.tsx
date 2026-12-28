@@ -9,7 +9,9 @@ import {
   fromDisplayUnit,
   getBreakerCapDiameter,
   getDefaultBreakerOffset,
+  getEffectiveLabelOffset,
   getMinSafeBreakerOffset,
+  getMinSafeLabelOffset,
   getStockPlacement,
   toDisplayUnit,
 } from '../lib/geometry';
@@ -37,7 +39,7 @@ interface RightInspectorProps {
   onDuplicateSwitch: (id: string) => void;
   onDeleteSwitch: (id: string) => void;
   onUpdateCam: (patch: Partial<CamSettings>) => void;
-  onApplyLabelToAllOffset: (offset: number, height: number, fontId: EngravingFontId, bold: boolean) => void;
+  onApplyLabelToAll: (height: number, fontId: EngravingFontId, bold: boolean) => void;
 }
 
 export function RightInspector({
@@ -52,7 +54,7 @@ export function RightInspector({
   onDuplicateSwitch,
   onDeleteSwitch,
   onUpdateCam,
-  onApplyLabelToAllOffset,
+  onApplyLabelToAll,
 }: RightInspectorProps) {
   const unitSuffix = unit === 'in' ? 'in' : 'mm';
   const step = unit === 'in' ? 0.05 : 0.5;
@@ -450,38 +452,52 @@ export function RightInspector({
             ))}
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] text-slate-600 mb-1">
-                Text Size ({unitSuffix})
-              </label>
-              <NumericInput
-                step={fineStep}
-                min={minDisp(2.0)}
-                max={maxDisp(14.0)}
-                value={numVal(selectedSwitch.labelHeight)}
-                resetKey={swResetKey}
-                ariaLabel={`Text size (${unitSuffix})`}
-                onCommit={(v) => commitNum('labelHeight', v, 2.0, 14.0)}
-                className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-600 mb-1">
-                Gap from Hole ({unitSuffix})
-              </label>
-              <NumericInput
-                step={fineStep}
-                min={minDisp(1.5)}
-                max={maxDisp(30.0)}
-                value={numVal(selectedSwitch.labelOffset)}
-                resetKey={swResetKey}
-                ariaLabel={`Gap from hole (${unitSuffix})`}
-                onCommit={(v) => commitNum('labelOffset', v, 1.5, 30.0)}
-                className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
-              />
-            </div>
-          </div>
+          {(() => {
+            const minLabelOffset = getMinSafeLabelOffset(selectedSwitch);
+            const effectiveLabelOffset = getEffectiveLabelOffset(selectedSwitch);
+            return (
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-slate-600 mb-1">
+                      Text Size ({unitSuffix})
+                    </label>
+                    <NumericInput
+                      step={fineStep}
+                      min={minDisp(2.0)}
+                      max={maxDisp(14.0)}
+                      value={numVal(selectedSwitch.labelHeight)}
+                      resetKey={swResetKey}
+                      ariaLabel={`Text size (${unitSuffix})`}
+                      onCommit={(v) => commitNum('labelHeight', v, 2.0, 14.0)}
+                      className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className="block text-[11px] text-slate-600 mb-1"
+                      title="Distance from the switch cutout edge to the engraved text (enforces minimum clearance outside the installed bezel)"
+                    >
+                      Gap from Hole ({unitSuffix})
+                    </label>
+                    <NumericInput
+                      step={fineStep}
+                      min={minDisp(minLabelOffset)}
+                      max={maxDisp(30.0)}
+                      value={numVal(effectiveLabelOffset)}
+                      resetKey={`${swResetKey}:${minLabelOffset}`}
+                      ariaLabel={`Gap from hole (${unitSuffix})`}
+                      onCommit={(v) => commitNum('labelOffset', v, minLabelOffset, 30.0)}
+                      className="w-full h-8 px-2.5 text-xs font-mono tabular-nums text-slate-900 bg-white border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                    />
+                  </div>
+                </div>
+                <p className="text-[10px] leading-snug text-slate-500">
+                  Min {numVal(minLabelOffset)} {unitSuffix} to clear installed switch bezel.
+                </p>
+              </div>
+            );
+          })()}
 
           <div>
             <div className="flex items-center justify-between mb-1">
@@ -533,8 +549,7 @@ export function RightInspector({
           <button
             type="button"
             onClick={() =>
-              onApplyLabelToAllOffset(
-                selectedSwitch.labelOffset,
+              onApplyLabelToAll(
                 selectedSwitch.labelHeight,
                 selectedSwitch.labelFont ?? plate.headerFont ?? 'block',
                 Boolean(selectedSwitch.labelBold ?? plate.headerBold)
@@ -542,7 +557,7 @@ export function RightInspector({
             }
             className="w-full py-1.5 text-[11px] font-medium text-sky-700 hover:text-sky-900 hover:bg-sky-50 border border-sky-200 rounded transition-colors cursor-pointer"
           >
-            Match font, bold, size & gap across all switches
+            Match font, bold & size across all switches
           </button>
 
           <div className="pt-2 border-t border-slate-100">

@@ -8,6 +8,7 @@ import {
   getBreakerHole,
   getMountingHoles,
   getSwitchCutoutBounds,
+  getSwitchInstalledBounds,
   roundedRectPoints,
 } from '../lib/geometry';
 import {
@@ -426,9 +427,10 @@ export function RenderingView({
       hardware.push({
         depth: zCenter,
         draw: () => {
+          const installed = getSwitchInstalledBounds(sw);
           if (sw.shape === 'circle') {
-            // Anti-vandal stainless circular pushbutton switch
-            const flangeDia = sw.diameter + 3.4;
+            // Circular hardware outer bezel/flange driven by installed switch footprint
+            const flangeDia = installed.w;
             const ringOuterDia = sw.diameter - 1.2;
             const capDia = sw.diameter * 0.66;
 
@@ -437,22 +439,28 @@ export function RenderingView({
             ctx.fillStyle = 'rgba(0,0,0,0.38)';
             ctx.fill();
 
-            // Stainless outer flange bezel
+            // Outer flange bezel
             const fL = project(sw.x - flangeDia / 2, sw.y - flangeDia / 2, thick + 2.4);
             const fR = project(sw.x + flangeDia / 2, sw.y + flangeDia / 2, thick + 2.4);
             const flangeGrad = ctx.createLinearGradient(fL.x, fL.y, fR.x, fR.y);
-            flangeGrad.addColorStop(0, '#f8fafc');
-            flangeGrad.addColorStop(0.28, '#94a3b8');
-            flangeGrad.addColorStop(0.55, '#e2e8f0');
-            flangeGrad.addColorStop(0.85, '#475569');
-            flangeGrad.addColorStop(1, '#cbd5e1');
+            if (sw.presetId === 'aux-28') {
+              flangeGrad.addColorStop(0, '#334155');
+              flangeGrad.addColorStop(0.45, '#1e293b');
+              flangeGrad.addColorStop(1, '#0b1120');
+            } else {
+              flangeGrad.addColorStop(0, '#f8fafc');
+              flangeGrad.addColorStop(0.28, '#94a3b8');
+              flangeGrad.addColorStop(0.55, '#e2e8f0');
+              flangeGrad.addColorStop(0.85, '#475569');
+              flangeGrad.addColorStop(1, '#cbd5e1');
+            }
 
             drawPrism(
               circlePoints(sw.x, sw.y, flangeDia, 36),
               thick,
               thick + 2.4,
               flangeGrad,
-              '#64748b',
+              sw.presetId === 'aux-28' ? '#090e17' : '#64748b',
               isSelected ? '#0284c7' : '#334155',
               isSelected ? 1.6 : 0.8
             );
@@ -479,13 +487,19 @@ export function RenderingView({
             ctx.lineWidth = ledThick;
             ctx.stroke();
 
-            // Brushed stainless actuator cap
+            // Brushed stainless actuator cap / inner face
             const cL = project(sw.x - capDia / 2, sw.y - capDia / 2, thick + 3.6);
             const cR = project(sw.x + capDia / 2, sw.y + capDia / 2, thick + 3.6);
             const capGrad = ctx.createLinearGradient(cL.x, cL.y, cR.x, cR.y);
-            capGrad.addColorStop(0, '#cbd5e1');
-            capGrad.addColorStop(0.45, '#f8fafc');
-            capGrad.addColorStop(1, '#64748b');
+            if (sw.presetId === 'aux-28') {
+              capGrad.addColorStop(0, '#1e293b');
+              capGrad.addColorStop(0.55, '#0f172a');
+              capGrad.addColorStop(1, '#334155');
+            } else {
+              capGrad.addColorStop(0, '#cbd5e1');
+              capGrad.addColorStop(0.45, '#f8fafc');
+              capGrad.addColorStop(1, '#64748b');
+            }
 
             drawPrism(
               circlePoints(sw.x, sw.y, capDia, 32),
@@ -497,17 +511,16 @@ export function RenderingView({
               0.7
             );
           } else {
-            // Carling Contura II/III/V marine rocker switch assembly
+            // Marine rocker switch assembly sized to exact installed bezel footprint
             const { w, h } = getSwitchCutoutBounds(sw);
             const rotated = sw.rotation === 90;
-            // Real Contura flange overhangs cutout more on the long ends (guard ears)
-            const bezelW = w + (rotated ? 11.4 : 3.2);
-            const bezelH = h + (rotated ? 3.2 : 11.4);
-            const bezelPts = roundedRectPoints(sw.x, sw.y, bezelW, bezelH, 2.2, 6);
+            const bezelW = installed.w;
+            const bezelH = installed.h;
+            const bezelPts = roundedRectPoints(sw.x, sw.y, bezelW, bezelH, installed.r, 6);
 
             // Soft drop shadow cast by switch housing onto plate
             tracePoly(
-              roundedRectPoints(sw.x + 1.1, sw.y + 1.4, bezelW * 1.02, bezelH * 1.02, 2.4, 6),
+              roundedRectPoints(sw.x + 1.1, sw.y + 1.4, bezelW * 1.02, bezelH * 1.02, installed.r + 0.2, 6),
               thick + 0.02,
               true
             );
@@ -532,16 +545,18 @@ export function RenderingView({
               isSelected ? 1.8 : 0.9
             );
 
-            // Recessed bezel inner moat
-            const moatW = w + (rotated ? 4.4 : 0.6);
-            const moatH = h + (rotated ? 0.6 : 4.4);
+            // Recessed bezel inner moat (safely inset inside each preset's bezel)
+            const endMoat = Math.min(2.2, Math.max(0.4, (rotated ? installed.overhangX : installed.overhangY) * 0.52));
+            const sideMoat = Math.min(0.4, Math.max(0.15, (rotated ? installed.overhangY : installed.overhangX) * 0.3));
+            const moatW = w + (rotated ? endMoat * 2 : sideMoat * 2);
+            const moatH = h + (rotated ? sideMoat * 2 : endMoat * 2);
             tracePoly(roundedRectPoints(sw.x, sw.y, moatW, moatH, 1.2, 5), thick + 3.24, true);
             ctx.fillStyle = '#020617';
             ctx.fill();
 
-            // Contoured rocker actuator paddle
-            const padW = w - (rotated ? -2.2 : 1.0);
-            const padH = h - (rotated ? 1.0 : -2.2);
+            // Contoured rocker actuator paddle (always fits inside the moat)
+            const padW = Math.min(moatW - 0.8, w - (rotated ? -Math.min(2.2, endMoat * 1.1) : 1.0));
+            const padH = Math.min(moatH - 0.8, h - (rotated ? 1.0 : -Math.min(2.2, endMoat * 1.1)));
             const padPts = roundedRectPoints(sw.x, sw.y, padW, padH, 1.6, 6);
             const pTL = project(sw.x - padW / 2, sw.y - padH / 2, thick + 6.4);
             const pBR = project(sw.x + padW / 2, sw.y + padH / 2, thick + 6.4);
