@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Lightbulb, Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 import { MATERIAL_SPECS } from '../data/presets';
-import { getAllEngravingPolylines } from '../lib/camEngine';
+import { getAllEngravingPolylines, getChamferMetrics } from '../lib/camEngine';
 import {
   circlePoints,
   formatDim,
@@ -288,7 +288,58 @@ export function RenderingView({
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
 
-    // Chamfered plate edge highlight
+    // Chamfered plate edge highlight (enhanced when outer bevel chamfer pass is active)
+    if (cam.chamferEnabled) {
+      const cm = getChamferMetrics(plate, cam);
+      const bw = Math.min(cm.bevelWidthMm, Math.min(plate.width, plate.height) / 6);
+      if (bw > 0.05) {
+        const innerOuter = roundedRectPoints(
+          plate.width / 2,
+          plate.height / 2,
+          plate.width - bw * 2,
+          plate.height - bw * 2,
+          Math.max(0.5, plate.cornerRadius - bw),
+          14
+        );
+        // Subtle light-catching bevel band between inner top ridge and dropped outer edge
+        const bevelZ = Math.max(0, thick - Math.min(thick - 0.1, cm.depth));
+        ctx.save();
+        for (let i = 0; i < outer.length; i++) {
+          const j = (i + 1) % outer.length;
+          const a = project(innerOuter[i].x, innerOuter[i].y, thick + 0.02);
+          const b = project(innerOuter[j].x, innerOuter[j].y, thick + 0.02);
+          const c = project(outer[j].x, outer[j].y, bevelZ);
+          const d = project(outer[i].x, outer[i].y, bevelZ);
+          const nx = outer[j].y - outer[i].y;
+          const ny = -(outer[j].x - outer[i].x);
+          const nLen = Math.hypot(nx, ny) || 1;
+          const lightDot = (-nx * 0.65 - ny * 0.75) / nLen;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.lineTo(c.x, c.y);
+          ctx.lineTo(d.x, d.y);
+          ctx.closePath();
+          ctx.fillStyle =
+            mat.id === 'black-anodized' ||
+            mat.id === 'gloss-black-anodized' ||
+            mat.id === 'red-anodized' ||
+            mat.id === 'blue-anodized'
+              ? lightDot > 0
+                ? 'rgba(226, 232, 240, 0.85)'
+                : 'rgba(148, 163, 184, 0.62)'
+              : lightDot > 0
+                ? 'rgba(255, 255, 255, 0.45)'
+                : 'rgba(15, 23, 42, 0.28)';
+          ctx.fill();
+        }
+        tracePoly(innerOuter, thick + 0.03, true);
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
     tracePoly(outer, thick, true);
     ctx.strokeStyle = mat.stroke;
     ctx.lineWidth = 1.25;
@@ -743,7 +794,7 @@ export function RenderingView({
 
     hardware.sort((a, b) => b.depth - a.depth);
     for (const item of hardware) item.draw();
-  }, [backlit, cam.engraveToolDiameter, cam3d, plate, selectedId, size, switches]);
+  }, [backlit, cam.chamferAngle, cam.chamferDepth, cam.chamferEnabled, cam.chamferTipDiameter, cam.chamferToolDiameter, cam.engraveToolDiameter, cam3d, plate, selectedId, size, switches]);
 
   useEffect(() => {
     drawScene();

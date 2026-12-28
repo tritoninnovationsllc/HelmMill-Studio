@@ -15,6 +15,7 @@ import {
   getStockPlacement,
   toDisplayUnit,
 } from '../lib/geometry';
+import { getChamferMetrics } from '../lib/camEngine';
 import { ENGRAVING_FONTS } from '../lib/vectorFont';
 import {
   CamSettings,
@@ -761,9 +762,170 @@ export function RightInspector({
         </div>
       </section>
 
+      {/* Outer Perimeter Chamfer / Beveled Edge */}
+      <section className="p-4 border-b border-slate-200 space-y-2.5">
+        {(() => {
+          const chamferOn = Boolean(cam.chamferEnabled);
+          const cm = getChamferMetrics(plate, cam);
+          return (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-900">
+                    {chamferOn ? 'Beveled Edge (Op 2)' : 'Beveled Edge (Chamfer)'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Outer perimeter chamfering bit
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={chamferOn}
+                  aria-label="Enable beveled edge chamfer"
+                  onClick={() =>
+                    onUpdateCam({
+                      chamferEnabled: !chamferOn,
+                      ...(cam.chamferToolDiameter === undefined ? { chamferToolDiameter: 6.35 } : {}),
+                      ...(cam.chamferTipDiameter === undefined ? { chamferTipDiameter: 0.5 } : {}),
+                      ...(cam.chamferAngle === undefined ? { chamferAngle: 90 } : {}),
+                      ...(cam.chamferDepth === undefined ? { chamferDepth: 0.8 } : {}),
+                      ...(cam.chamferFeed === undefined ? { chamferFeed: Math.round(cam.cutFeed * 0.9) } : {}),
+                      ...(cam.chamferPlunge === undefined ? { chamferPlunge: Math.round(cam.cutPlunge * 0.85) } : {}),
+                      ...(cam.chamferRpm === undefined ? { chamferRpm: cam.cutRpm } : {}),
+                    })
+                  }
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                    chamferOn
+                      ? 'bg-sky-700 border-sky-700'
+                      : 'bg-slate-200 border-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                      chamferOn ? 'translate-x-4.5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {chamferOn && (
+                <div className="space-y-2.5 pt-0.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">Bit Ø (mm)</label>
+                      <NumericInput
+                        step={0.5}
+                        min={1.5}
+                        max={12.7}
+                        value={cam.chamferToolDiameter ?? 6.35}
+                        ariaLabel="Chamfer bit diameter"
+                        onCommit={(v) => commitCamNum('chamferToolDiameter', v, 1.5, 12.7)}
+                        className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">Tip Ø (mm)</label>
+                      <NumericInput
+                        step={0.1}
+                        min={0}
+                        max={3.0}
+                        value={cam.chamferTipDiameter ?? 0.5}
+                        ariaLabel="Chamfer bit tip diameter"
+                        onCommit={(v) => commitCamNum('chamferTipDiameter', v, 0, 3.0)}
+                        className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">Bit Angle (°)</label>
+                      <NumericInput
+                        step={15}
+                        min={30}
+                        max={120}
+                        value={cam.chamferAngle ?? 90}
+                        ariaLabel="Chamfer bit included angle"
+                        onCommit={(v) => commitCamNum('chamferAngle', v, 30, 120)}
+                        className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">Depth (mm)</label>
+                      <NumericInput
+                        step={0.1}
+                        min={0.1}
+                        max={Math.max(0.2, Number((plate.thickness - 0.1).toFixed(2)))}
+                        value={cam.chamferDepth ?? 0.8}
+                        ariaLabel="Chamfer bevel depth"
+                        onCommit={(v) =>
+                          commitCamNum(
+                            'chamferDepth',
+                            v,
+                            0.1,
+                            Math.max(0.2, Number((plate.thickness - 0.1).toFixed(2)))
+                          )
+                        }
+                        className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">Feed (mm/min)</label>
+                      <NumericInput
+                        step={25}
+                        min={50}
+                        max={2000}
+                        value={cam.chamferFeed ?? Math.round(cam.cutFeed * 0.9)}
+                        ariaLabel="Chamfer feed rate"
+                        onCommit={(v) => commitCamNum('chamferFeed', v, 50, 2000)}
+                        className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">Spindle RPM</label>
+                      <NumericInput
+                        step={500}
+                        min={1000}
+                        max={MAKERA_Z1_SPECS.maxRpm}
+                        value={cam.chamferRpm ?? cam.cutRpm}
+                        ariaLabel="Chamfer spindle RPM"
+                        onCommit={(v) => commitCamNum('chamferRpm', v, 1000, MAKERA_Z1_SPECS.maxRpm)}
+                        className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                      />
+                    </div>
+                    <div className="col-span-2">
+                      <label className="block text-[11px] text-slate-600 mb-1">Plunge (mm/min)</label>
+                      <NumericInput
+                        step={20}
+                        min={30}
+                        max={1000}
+                        value={cam.chamferPlunge ?? Math.round(cam.cutPlunge * 0.85)}
+                        ariaLabel="Chamfer plunge rate"
+                        onCommit={(v) => commitCamNum('chamferPlunge', v, 30, 1000)}
+                        className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                      />
+                    </div>
+                  </div>
+                  <div className="text-[10px] text-slate-500 font-mono leading-relaxed">
+                    {cm.bevelAngleDeg.toFixed(0)}° bevel · {cm.bevelWidthMm.toFixed(2)} mm top width · Z −{cm.totalPlungeDepthMm.toFixed(2)} mm
+                  </div>
+                  {(cm.exceedsFlute || cm.exceedsThickness) && (
+                    <div className="p-2 rounded border border-amber-200 bg-amber-50 text-[10px] text-amber-900 leading-snug">
+                      {cm.exceedsThickness
+                        ? 'Bevel depth meets or exceeds plate thickness.'
+                        : `Depth exceeds ${cm.toolDia} mm bit cutting flute (max ${cm.maxFluteDepthMm.toFixed(2)} mm).`}
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          );
+        })()}
+      </section>
+
       {/* Cutout End Mill Settings */}
       <section className="p-4 border-b border-slate-200 space-y-2.5">
-        <h3 className="text-xs font-semibold text-slate-900">Cutouts & Profile (Op 2)</h3>
+        <h3 className="text-xs font-semibold text-slate-900">
+          Cutouts &amp; Profile ({cam.chamferEnabled ? 'Op 3' : 'Op 2'})
+        </h3>
         <div className="grid grid-cols-2 gap-2">
           <div>
             <label className="block text-[11px] text-slate-600 mb-1">End Mill Ø (mm)</label>

@@ -123,6 +123,23 @@ export interface CamSettings {
   /** Engraving spindle RPM */
   engraveRpm: number;
 
+  /** Enable beveled outer perimeter chamfer pass */
+  chamferEnabled?: boolean;
+  /** Chamfering bit outer diameter in mm (e.g. 6.35 mm = 1/4") */
+  chamferToolDiameter?: number;
+  /** Chamfering bit flat tip diameter in mm (0 for pointed V-bit) */
+  chamferTipDiameter?: number;
+  /** Included angle of chamfering bit in degrees (e.g. 90° for a 45° bevel) */
+  chamferAngle?: number;
+  /** Chamfer vertical bevel depth below top surface (positive mm) */
+  chamferDepth?: number;
+  /** Chamfer XY feed rate in mm/min */
+  chamferFeed?: number;
+  /** Chamfer Z plunge rate in mm/min */
+  chamferPlunge?: number;
+  /** Chamfer spindle RPM */
+  chamferRpm?: number;
+
   /** Cutting end mill diameter in mm (e.g. 3.175 mm = 1/8") */
   cutToolDiameter: number;
   /** Depth of cut per pass in mm */
@@ -218,7 +235,7 @@ export interface Point2D {
 
 export type Polyline = Point2D[];
 
-export type ToolpathOpKind = 'engrave' | 'cutout' | 'mounting' | 'perimeter';
+export type ToolpathOpKind = 'engrave' | 'cutout' | 'mounting' | 'chamfer' | 'perimeter';
 
 export interface ToolpathSegment {
   id: string;

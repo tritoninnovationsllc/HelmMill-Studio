@@ -43,7 +43,11 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
         ? 'makera-z1-full.nc'
         : mode === 'engrave'
           ? '01-engrave-vbit.nc'
-          : '02-cutouts-endmill.nc';
+          : mode === 'chamfer'
+            ? '02-chamfer-bevel.nc'
+            : project.cam.chamferEnabled
+              ? '03-cutouts-endmill.nc'
+              : '02-cutouts-endmill.nc';
     downloadTextFile(`${slug}-${suffix}`, generateGcode(project, mode));
   };
 
@@ -160,6 +164,24 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                   <Download className="w-4 h-4 text-sky-700 shrink-0" />
                 </button>
 
+                {project.cam.chamferEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadGcode('chamfer')}
+                    className="w-full flex items-center justify-between px-3 py-2.5 text-left border border-slate-200 hover:border-violet-400 hover:bg-violet-50/50 rounded-md transition-colors cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900">
+                        02. Chamfer Bevel (.nc)
+                      </div>
+                      <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                        {project.cam.chamferToolDiameter ?? 6.35}mm {project.cam.chamferAngle ?? 90}° bit · {project.cam.chamferDepth ?? 0.8}mm depth · {project.cam.chamferRpm ?? project.cam.cutRpm} RPM
+                      </div>
+                    </div>
+                    <Download className="w-4 h-4 text-violet-700 shrink-0" />
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => handleDownloadGcode('cutouts')}
@@ -167,7 +189,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                 >
                   <div>
                     <div className="text-xs font-semibold text-slate-900">
-                      02. Cutouts & Profile (.nc)
+                      {project.cam.chamferEnabled ? '03.' : '02.'} Cutouts &amp; Profile (.nc)
                     </div>
                     <div className="text-[11px] text-slate-500 font-mono tabular-nums">
                       {project.cam.cutToolDiameter}mm end mill · {project.cam.cutStepdown}mm/pass · {project.cam.useTabs ? '4 tabs' : 'no tabs'}
@@ -186,7 +208,9 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                       Combined Program (.nc)
                     </div>
                     <div className="text-[11px] text-sky-100">
-                      Uses M6 T1 / M6 T2 tool change &amp; TLO probe
+                      {project.cam.chamferEnabled
+                        ? 'Uses M6 T1 / M6 T2 / M6 T3 tool change & TLO probes'
+                        : 'Uses M6 T1 / M6 T2 tool change & TLO probe'}
                     </div>
                   </div>
                   <Download className="w-4 h-4 shrink-0" />
@@ -283,6 +307,9 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                   [
                     { id: 'combined', label: 'Combined' },
                     { id: 'engrave', label: 'Engrave' },
+                    ...(project.cam.chamferEnabled
+                      ? [{ id: 'chamfer' as const, label: 'Chamfer' }]
+                      : []),
                     { id: 'cutouts', label: 'Cutouts' },
                   ] as Array<{ id: GcodeExportMode; label: string }>
                 ).map((m) => (

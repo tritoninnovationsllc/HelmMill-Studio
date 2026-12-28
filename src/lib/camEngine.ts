@@ -81,6 +81,40 @@ export function getAllEngravingPolylines(
   return result;
 }
 
+export const CHAMFER_TIP_ENGAGEMENT_MM = 0.3;
+
+/** Compute real bevel width, tool-center offset, and Z plunge depth for the outer perimeter chamfer */
+export function getChamferMetrics(plate: PlateConfig, cam: CamSettings) {
+  const angle = Math.max(30, Math.min(120, cam.chamferAngle ?? 90));
+  const halfRad = ((angle / 2) * Math.PI) / 180;
+  const tanHalf = Math.tan(halfRad);
+  const toolDia = Math.max(1.0, cam.chamferToolDiameter ?? 6.35);
+  const tipDia = Math.max(0, Math.min(toolDia - 0.2, cam.chamferTipDiameter ?? 0.5));
+  const depth = Math.max(0.1, cam.chamferDepth ?? 0.8);
+  const bevelAngleDeg = angle / 2;
+  const bevelWidthMm = round3(depth * tanHalf);
+  // Extra axial offset lets the angled flank (not the flat tip edge) cleanly break the outer wall
+  const tipOffset = tipDia > 0 ? CHAMFER_TIP_ENGAGEMENT_MM : 0.2;
+  const toolCenterOffsetMm = round3(tipDia / 2 + tipOffset * tanHalf);
+  const totalPlungeDepthMm = round3(depth + tipOffset);
+  const maxFluteDepthMm = round3(((toolDia - tipDia) / 2) / tanHalf);
+  const exceedsFlute = totalPlungeDepthMm > maxFluteDepthMm;
+  const exceedsThickness = depth >= plate.thickness;
+  return {
+    angle,
+    bevelAngleDeg,
+    toolDia,
+    tipDia,
+    depth,
+    bevelWidthMm,
+    toolCenterOffsetMm,
+    totalPlungeDepthMm,
+    maxFluteDepthMm,
+    exceedsFlute,
+    exceedsThickness,
+  };
+}
+
 /** Compute ordered, tool-compensated CNC toolpaths for preview & G-code export */
 export function buildToolpaths(project: PanelProject): {
   segments: ToolpathSegment[];
@@ -106,6 +140,28 @@ export function buildToolpaths(project: PanelProject): {
       depth: Math.max(0.05, cam.engraveDepth),
     });
   });
+
+  // 1b. Outer perimeter chamfer bevel (run BEFORE cutting the panel free from stock)
+  if (cam.chamferEnabled) {
+    const cm = getChamferMetrics(plate, cam);
+    const chamferPts = roundedRectPoints(
+      plate.width / 2,
+      plate.height / 2,
+      plate.width + cm.toolCenterOffsetMm * 2,
+      plate.height + cm.toolCenterOffsetMm * 2,
+      plate.cornerRadius + cm.toolCenterOffsetMm,
+      10
+    );
+    segments.push({
+      id: 'chamfer-0',
+      kind: 'chamfer',
+      label: `Perimeter Chamfer (${cm.bevelAngleDeg.toFixed(0)}° · ${round3(cm.depth)} mm)`,
+      points: chamferPts,
+      closed: true,
+      passes: 1,
+      depth: cm.totalPlungeDepthMm,
+    });
+  }
 
   // 2. Switch cutout operations (inside offset)
   switches.forEach((sw, idx) => {
@@ -224,8 +280,18 @@ export function buildToolpaths(project: PanelProject): {
     totalRapidDistanceMm += rapidDist;
     rapidTimeMinutes += rapidDist / rapidRate;
 
-    const opFeed = seg.kind === 'engrave' ? cam.engraveFeed : cam.cutFeed;
-    const opPlunge = seg.kind === 'engrave' ? cam.engravePlunge : cam.cutPlunge;
+    const opFeed =
+      seg.kind === 'engrave'
+        ? cam.engraveFeed
+        : seg.kind === 'chamfer'
+          ? (cam.chamferFeed ?? Math.round(cam.cutFeed * 0.9))
+          : cam.cutFeed;
+    const opPlunge =
+      seg.kind === 'engrave'
+        ? cam.engravePlunge
+        : seg.kind === 'chamfer'
+          ? (cam.chamferPlunge ?? Math.round(cam.cutPlunge * 0.85))
+          : cam.cutPlunge;
     const segCutDist = len * seg.passes;
     totalCutDistanceMm += segCutDist;
     cutTimeMinutes += segCutDist / Math.max(50, opFeed);
@@ -275,11 +341,24 @@ function appendSegmentGcode(
   cam: CamSettings
 ) {
   const isEngrave = seg.kind === 'engrave';
-  const feed = Math.round(isEngrave ? cam.engraveFeed : cam.cutFeed);
-  const plunge = Math.round(isEngrave ? cam.engravePlunge : cam.cutPlunge);
+  const isChamfer = seg.kind === 'chamfer';
+  const feed = Math.round(
+    isEngrave
+      ? cam.engraveFeed
+      : isChamfer
+        ? (cam.chamferFeed ?? Math.round(cam.cutFeed * 0.9))
+        : cam.cutFeed
+  );
+  const plunge = Math.round(
+    isEngrave
+      ? cam.engravePlunge
+      : isChamfer
+        ? (cam.chamferPlunge ?? Math.round(cam.cutPlunge * 0.85))
+        : cam.cutPlunge
+  );
   const safeZ = round3(cam.safeZ);
   const totalDepth = round3(seg.depth);
-  const stepdown = isEngrave ? totalDepth : Math.max(0.1, cam.cutStepdown);
+  const stepdown = isEngrave || isChamfer ? totalDepth : Math.max(0.1, cam.cutStepdown);
   const tabZ = seg.hasTabs ? -round3(Math.max(0.2, totalDepth - cam.tabHeight)) : -totalDepth;
 
   lines.push(`(${seg.label})`);
@@ -339,16 +418,17 @@ function appendSegmentGcode(
   lines.push(`G0 Z${safeZ}`);
 }
 
-export type GcodeExportMode = 'combined' | 'engrave' | 'cutouts';
+export type GcodeExportMode = 'combined' | 'engrave' | 'chamfer' | 'cutouts';
 
 /**
- * Generates clean, GRBL-compatible G-code tailored for the Makera Z1 desktop CNC.
+ * Generates clean, GRBL/Smoothieware-compatible G-code tailored for the Makera Z1 desktop CNC.
  */
 export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'combined'): string {
   const { plate, cam } = project;
   const { segments } = buildToolpaths(project);
   const engraveSegs = segments.filter((s) => s.kind === 'engrave');
-  const cutSegs = segments.filter((s) => s.kind !== 'engrave');
+  const chamferSegs = segments.filter((s) => s.kind === 'chamfer');
+  const cutSegs = segments.filter((s) => s.kind !== 'engrave' && s.kind !== 'chamfer');
 
   const stock = getStockPlacement(plate, cam);
   const lines: string[] = [
@@ -367,11 +447,17 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
     ``,
   ];
 
-  const emitEngrave = mode === 'combined' || mode === 'engrave';
-  const emitCut = mode === 'combined' || mode === 'cutouts';
+  const emitEngrave = (mode === 'combined' || mode === 'engrave') && engraveSegs.length > 0;
+  const emitChamfer = (mode === 'combined' || mode === 'chamfer') && chamferSegs.length > 0;
+  const emitCut = (mode === 'combined' || mode === 'cutouts') && cutSegs.length > 0;
 
-  if (emitEngrave && engraveSegs.length > 0) {
-    lines.push(`(=== OPERATION 1: ENGRAVING ===)`);
+  let prevEmitted = false;
+  let opNum = 1;
+  const chamferToolNum = cam.chamferEnabled ? 2 : 0;
+  const cutToolNum = cam.chamferEnabled ? 3 : 2;
+
+  if (emitEngrave) {
+    lines.push(`(=== OPERATION ${opNum}: ENGRAVING ===)`);
     lines.push(`(Tool: T1 - ${cam.engraveToolDiameter} mm V-bit / Engraving bit | Depth: ${cam.engraveDepth} mm)`);
     lines.push(`M6 T1`);
     lines.push(`M3 S${Math.round(cam.engraveRpm)}`);
@@ -379,22 +465,44 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
     engraveSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));
     lines.push(`M5`);
     lines.push(``);
+    prevEmitted = true;
+    opNum++;
   }
 
-  if (emitEngrave && emitCut && engraveSegs.length > 0 && cutSegs.length > 0) {
-    lines.push(`(=== TOOL CHANGE FOR MAKERA Z1 ===)`);
-    lines.push(`G0 Z${round3(Math.max(cam.safeZ, 25))}`);
-    lines.push(`(Swap to T2: ${cam.cutToolDiameter} mm flat end mill and follow tool-change/TLO prompt)`);
-    lines.push(`M6 T2`);
+  if (emitChamfer) {
+    const cm = getChamferMetrics(plate, cam);
+    if (prevEmitted) {
+      lines.push(`(=== TOOL CHANGE FOR MAKERA Z1 ===)`);
+      lines.push(`G0 Z${round3(Math.max(cam.safeZ, 25))}`);
+      lines.push(`(Swap to T${chamferToolNum}: ${cm.toolDia} mm ${cm.angle} deg chamfer bit and follow tool-change/TLO prompt)`);
+    } else {
+      lines.push(`(Tool: T${chamferToolNum} - ${cm.toolDia} mm ${cm.angle} deg chamfer bit)`);
+    }
+    lines.push(`M6 T${chamferToolNum}`);
     lines.push(``);
-  } else if (!emitEngrave && emitCut && cutSegs.length > 0) {
-    lines.push(`(Tool: T2 - ${cam.cutToolDiameter} mm flat end mill)`);
-    lines.push(`M6 T2`);
+    lines.push(`(=== OPERATION ${opNum}: OUTER PERIMETER CHAMFER ===)`);
+    lines.push(`(Bevel: ${cm.bevelAngleDeg} deg | Depth: ${cm.depth} mm | Top width: ${cm.bevelWidthMm} mm | Tool Z: -${cm.totalPlungeDepthMm} mm)`);
+    lines.push(`M3 S${Math.round(cam.chamferRpm ?? cam.cutRpm)}`);
+    lines.push(`G4 P1.5`);
+    chamferSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));
+    lines.push(`M5`);
+    lines.push(``);
+    prevEmitted = true;
+    opNum++;
   }
 
-  if (emitCut && cutSegs.length > 0) {
-    lines.push(`(=== OPERATION 2: CUTOUTS & PROFILE ===)`);
-    lines.push(`(Tool: T2 - ${cam.cutToolDiameter} mm flat end mill | Stepdown: ${cam.cutStepdown} mm)`);
+  if (emitCut) {
+    if (prevEmitted) {
+      lines.push(`(=== TOOL CHANGE FOR MAKERA Z1 ===)`);
+      lines.push(`G0 Z${round3(Math.max(cam.safeZ, 25))}`);
+      lines.push(`(Swap to T${cutToolNum}: ${cam.cutToolDiameter} mm flat end mill and follow tool-change/TLO prompt)`);
+    } else {
+      lines.push(`(Tool: T${cutToolNum} - ${cam.cutToolDiameter} mm flat end mill)`);
+    }
+    lines.push(`M6 T${cutToolNum}`);
+    lines.push(``);
+    lines.push(`(=== OPERATION ${opNum}: CUTOUTS & PROFILE ===)`);
+    lines.push(`(Tool: T${cutToolNum} - ${cam.cutToolDiameter} mm flat end mill | Stepdown: ${cam.cutStepdown} mm)`);
     lines.push(`M3 S${Math.round(cam.cutRpm)}`);
     lines.push(`G4 P1.5`);
     cutSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));

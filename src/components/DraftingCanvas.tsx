@@ -29,6 +29,7 @@ import {
   round3,
   roundedRectPoints,
 } from '../lib/geometry';
+import { getChamferMetrics } from '../lib/camEngine';
 import { textToPolylines } from '../lib/vectorFont';
 import {
   CamSettings,
@@ -401,6 +402,7 @@ export function DraftingCanvas({
 
   const toolColor = (kind: ToolpathSegment['kind']) => {
     if (kind === 'engrave') return '#d97706';
+    if (kind === 'chamfer') return '#7c3aed';
     if (kind === 'cutout') return '#0284c7';
     if (kind === 'mounting') return '#059669';
     return '#dc2626';
@@ -775,6 +777,29 @@ export function DraftingCanvas({
                 pointerEvents="none"
               />
             )}
+
+            {/* Outer Perimeter Chamfer / Bevel Preview Line (Design & Blueprint) */}
+            {cam.chamferEnabled && !isToolpaths && (() => {
+              const cm = getChamferMetrics(plate, cam);
+              const bw = Math.min(cm.bevelWidthMm, Math.min(plate.width, plate.height) / 6);
+              if (bw <= 0.05) return null;
+              return (
+                <rect
+                  x={bw}
+                  y={bw}
+                  width={Math.max(1, plate.width - bw * 2)}
+                  height={Math.max(1, plate.height - bw * 2)}
+                  rx={Math.max(0.5, plate.cornerRadius - bw)}
+                  ry={Math.max(0.5, plate.cornerRadius - bw)}
+                  fill="none"
+                  stroke={isBlueprint ? '#7c3aed' : '#ffffff'}
+                  strokeOpacity={isBlueprint ? 0.85 : 0.45}
+                  strokeWidth={isBlueprint ? 0.9 * strokeInv : Math.max(0.35, 0.7 * strokeInv)}
+                  strokeDasharray={isBlueprint ? `${3 * strokeInv} ${2 * strokeInv}` : undefined}
+                  pointerEvents="none"
+                />
+              );
+            })()}
           </g>
 
           {/* Stock Boundary Outline (rendered above panel drop shadow so always crisp on Design, Blueprint & Toolpaths) */}
@@ -1273,7 +1298,9 @@ export function DraftingCanvas({
                     r={
                       activeSimPoint.kind === 'engrave'
                         ? Math.max(1.2, cam.engraveToolDiameter)
-                        : cam.cutToolDiameter / 2
+                        : activeSimPoint.kind === 'chamfer'
+                          ? (cam.chamferToolDiameter ?? 6.35) / 2
+                          : cam.cutToolDiameter / 2
                     }
                     fill="#0284c7"
                     fillOpacity={0.35}
@@ -1460,6 +1487,11 @@ export function DraftingCanvas({
               <span className="flex items-center gap-1">
                 <i className="w-2.5 h-0.5 bg-amber-600 inline-block" /> Engrave
               </span>
+              {cam.chamferEnabled && (
+                <span className="flex items-center gap-1">
+                  <i className="w-2.5 h-0.5 bg-violet-600 inline-block" /> Chamfer
+                </span>
+              )}
               <span className="flex items-center gap-1">
                 <i className="w-2.5 h-0.5 bg-sky-600 inline-block" /> Cutouts
               </span>
