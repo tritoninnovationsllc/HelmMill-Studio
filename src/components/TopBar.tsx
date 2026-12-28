@@ -25,6 +25,7 @@ export function TopBar({
     { label: 'Blueprint', active: viewMode === 'blueprint', onClick: () => onChangeView('blueprint') },
     { label: 'Toolpaths', active: viewMode === 'toolpaths', onClick: () => onChangeView('toolpaths') },
     { label: 'Templates', active: false, onClick: onOpenTemplates },
+    { label: 'Rendering', active: viewMode === 'rendering', onClick: () => onChangeView('rendering') },
     { label: 'Customer Tool', active: false, onClick: onOpenCustomerTool },
   ];
 

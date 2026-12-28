@@ -133,6 +133,7 @@
       <div class="view-tabs" role="tablist">
         <button class="view-tab active" data-view="3d" id="tab3d" type="button">3D Preview</button>
         <button class="view-tab" data-view="2d" id="tab2d" type="button">2D Layout</button>
+        <button class="view-tab" data-view="render" id="tabRender" type="button">Rendering</button>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
         <input type="file" id="openFileInput" accept=".json,.obj" class="hidden" />
@@ -249,6 +250,7 @@
           <button id="centerGroupBtn" type="button">Center Plate</button>
           <span class="sep"></span>
           <button id="resetViewBtn" type="button">Reset View</button>
+          <button id="backlightBtn" type="button" class="active hidden" title="Toggle LED backlight preview">LED Backlight</button>
         </div>
         <canvas id="canvas3d"></canvas>
         <svg id="canvas2d" class="hidden"></svg>
@@ -629,7 +631,7 @@
   const getMountingHoleOptions = () => state.unit === 'in' ? STANDARD_MOUNTING_HOLE_OPTIONS_IN : STANDARD_MOUNTING_HOLE_OPTIONS_MM;
 
   const state = {
-    view: '3d', unit: 'mm', snap: true, selectedId: null,
+    view: '3d', unit: 'mm', snap: true, backlit: true, selectedId: null,
     plate: {
       name: 'Custom Helm Panel', width: 190, height: 126, thickness: 3.0, cornerRadius: 6,
       materialId: 'black-acrylic', mountingPattern: '4-corner', mountingHoleDiameter: 4.5,
@@ -802,7 +804,7 @@
     return { x: w / 2 + rx * scale * persp, y: h / 2 - py * scale * persp, z: pz };
   }
   function render3D() {
-    if (state.view !== '3d') return;
+    if (state.view !== '3d' && state.view !== 'render') return;
     const rect = c3d.parentElement.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
     if (c3d.width !== Math.round(rect.width * dpr) || c3d.height !== Math.round(rect.height * dpr)) {
       c3d.width = Math.round(rect.width * dpr); c3d.height = Math.round(rect.height * dpr);
@@ -886,6 +888,117 @@
     getAllEngraving(state.plate, state.switches).forEach((poly) => {
       ctx3.beginPath(); poly.forEach((p, i) => { const q = projectPt(p.x, p.y, thick + 0.08, W, H, scale); if (i === 0) ctx3.moveTo(q.x, q.y); else ctx3.lineTo(q.x, q.y); }); ctx3.stroke();
     });
+    if (state.view === 'render') {
+      const trace = (pts, z) => {
+        ctx3.beginPath();
+        pts.forEach((p, i) => { const q = projectPt(p.x, p.y, z, W, H, scale); if (i === 0) ctx3.moveTo(q.x, q.y); else ctx3.lineTo(q.x, q.y); });
+        ctx3.closePath();
+      };
+      const drawPrism = (pts, zBot, zTop, topFill, sideFill, topStroke, strokeW) => {
+        const quads = pts.map((a, i) => {
+          const b = pts[(i + 1) % pts.length];
+          const p1 = projectPt(a.x, a.y, zTop, W, H, scale), p2 = projectPt(b.x, b.y, zTop, W, H, scale);
+          const p3 = projectPt(b.x, b.y, zBot, W, H, scale), p4 = projectPt(a.x, a.y, zBot, W, H, scale);
+          const shade = 0.55 + 0.45 * Math.sin(Math.atan2(b.y - a.y, b.x - a.x) - state.cam3d.rotZ);
+          return { pts: [p1, p2, p3, p4], z: (p1.z + p2.z + p3.z + p4.z) / 4, shade };
+        });
+        quads.sort((u, v) => v.z - u.z);
+        quads.forEach((q) => {
+          ctx3.beginPath(); q.pts.forEach((pt, idx) => idx === 0 ? ctx3.moveTo(pt.x, pt.y) : ctx3.lineTo(pt.x, pt.y)); ctx3.closePath();
+          ctx3.fillStyle = sideFill; ctx3.fill();
+          ctx3.fillStyle = `rgba(0,0,0,${(0.32 * (1 - q.shade)).toFixed(3)})`; ctx3.fill();
+        });
+        trace(pts, zTop); ctx3.fillStyle = topFill; ctx3.fill();
+        if (topStroke) { ctx3.strokeStyle = topStroke; ctx3.lineWidth = strokeW || 0.8; ctx3.stroke(); }
+      };
+      const hw = [];
+      mountingHoles(state.plate).forEach((m) => {
+        hw.push({ depth: projectPt(m.x, m.y, thick, W, H, scale).z, draw: () => {
+          const headDia = state.plate.mountingHoleDiameter * 1.95;
+          const pL = projectPt(m.x - headDia / 2, m.y - headDia / 2, thick + 1.1, W, H, scale);
+          const pR = projectPt(m.x + headDia / 2, m.y + headDia / 2, thick + 1.1, W, H, scale);
+          trace(circlePts(m.x + 0.5, m.y + 0.7, headDia * 1.04, 20), thick + 0.02); ctx3.fillStyle = 'rgba(0,0,0,0.34)'; ctx3.fill();
+          const g = ctx3.createLinearGradient(pL.x, pL.y, pR.x, pR.y);
+          g.addColorStop(0, '#f8fafc'); g.addColorStop(0.35, '#cbd5e1'); g.addColorStop(0.6, '#e2e8f0'); g.addColorStop(1, '#64748b');
+          drawPrism(circlePts(m.x, m.y, headDia, 24), thick, thick + 1.1, g, '#64748b', '#475569', 0.7);
+          const arm = headDia * 0.3, swW = Math.max(1.2, headDia * 0.13 * scale * 0.62);
+          ctx3.strokeStyle = '#1e293b'; ctx3.lineWidth = swW; ctx3.lineCap = 'round';
+          let a = projectPt(m.x - arm, m.y, thick + 1.18, W, H, scale), b = projectPt(m.x + arm, m.y, thick + 1.18, W, H, scale);
+          ctx3.beginPath(); ctx3.moveTo(a.x, a.y); ctx3.lineTo(b.x, b.y); ctx3.stroke();
+          a = projectPt(m.x, m.y - arm, thick + 1.18, W, H, scale); b = projectPt(m.x, m.y + arm, thick + 1.18, W, H, scale);
+          ctx3.beginPath(); ctx3.moveTo(a.x, a.y); ctx3.lineTo(b.x, b.y); ctx3.stroke();
+        }});
+      });
+      state.switches.forEach((sw) => {
+        const isSel = sw.id === state.selectedId;
+        hw.push({ depth: projectPt(sw.x, sw.y, thick, W, H, scale).z, draw: () => {
+          if (sw.shape === 'circle') {
+            const fDia = sw.diameter + 3.4, rOut = sw.diameter - 1.2, cDia = sw.diameter * 0.66;
+            trace(circlePts(sw.x + 0.9, sw.y + 1.2, fDia * 1.03, 32), thick + 0.02); ctx3.fillStyle = 'rgba(0,0,0,0.38)'; ctx3.fill();
+            const fL = projectPt(sw.x - fDia / 2, sw.y - fDia / 2, thick + 2.4, W, H, scale), fR = projectPt(sw.x + fDia / 2, sw.y + fDia / 2, thick + 2.4, W, H, scale);
+            const fg = ctx3.createLinearGradient(fL.x, fL.y, fR.x, fR.y);
+            fg.addColorStop(0, '#f8fafc'); fg.addColorStop(0.3, '#94a3b8'); fg.addColorStop(0.6, '#e2e8f0'); fg.addColorStop(1, '#475569');
+            drawPrism(circlePts(sw.x, sw.y, fDia, 32), thick, thick + 2.4, fg, '#64748b', isSel ? '#0284c7' : '#334155', isSel ? 1.6 : 0.8);
+            trace(circlePts(sw.x, sw.y, rOut, 32), thick + 2.45); ctx3.fillStyle = '#0f172a'; ctx3.fill();
+            const ledDia = (rOut + cDia) / 2, ledW = Math.max(1.2, ((rOut - cDia) / 2) * scale * 0.56);
+            if (state.backlit) { ctx3.save(); trace(circlePts(sw.x, sw.y, ledDia, 32), thick + 2.52); ctx3.strokeStyle = '#38bdf8'; ctx3.lineWidth = ledW * 1.9; ctx3.globalAlpha = 0.35; ctx3.stroke(); ctx3.restore(); }
+            trace(circlePts(sw.x, sw.y, ledDia, 32), thick + 2.55); ctx3.strokeStyle = state.backlit ? '#7dd3fc' : '#64748b'; ctx3.lineWidth = ledW; ctx3.stroke();
+            const cL = projectPt(sw.x - cDia / 2, sw.y - cDia / 2, thick + 3.5, W, H, scale), cR = projectPt(sw.x + cDia / 2, sw.y + cDia / 2, thick + 3.5, W, H, scale);
+            const cg = ctx3.createLinearGradient(cL.x, cL.y, cR.x, cR.y);
+            cg.addColorStop(0, '#cbd5e1'); cg.addColorStop(0.45, '#f8fafc'); cg.addColorStop(1, '#64748b');
+            drawPrism(circlePts(sw.x, sw.y, cDia, 28), thick + 2.4, thick + 3.5, cg, '#475569', '#334155', 0.7);
+          } else {
+            const b = switchBounds(sw), rot = sw.rotation === 90;
+            const bw = b.w + (rot ? 11.4 : 3.2), bh = b.h + (rot ? 3.2 : 11.4);
+            trace(roundedRectPts(sw.x + 1.1, sw.y + 1.4, bw * 1.02, bh * 1.02, 2.4, 5), thick + 0.02); ctx3.fillStyle = 'rgba(0,0,0,0.42)'; ctx3.fill();
+            const bTL = projectPt(sw.x - bw / 2, sw.y - bh / 2, thick + 3.2, W, H, scale), bBR = projectPt(sw.x + bw / 2, sw.y + bh / 2, thick + 3.2, W, H, scale);
+            const bg = ctx3.createLinearGradient(bTL.x, bTL.y, bBR.x, bBR.y);
+            bg.addColorStop(0, '#334155'); bg.addColorStop(0.4, '#1e293b'); bg.addColorStop(1, '#0b1120');
+            drawPrism(roundedRectPts(sw.x, sw.y, bw, bh, 2.2, 6), thick, thick + 3.2, bg, '#090e17', isSel ? '#0284c7' : '#3f4b5e', isSel ? 1.8 : 0.9);
+            trace(roundedRectPts(sw.x, sw.y, b.w + (rot ? 4.4 : 0.6), b.h + (rot ? 0.6 : 4.4), 1.2, 4), thick + 3.24); ctx3.fillStyle = '#020617'; ctx3.fill();
+            const pw = b.w - (rot ? -2.2 : 1.0), ph = b.h - (rot ? 1.0 : -2.2);
+            const pTL = projectPt(sw.x - pw / 2, sw.y - ph / 2, thick + 6.2, W, H, scale), pBR = projectPt(sw.x + pw / 2, sw.y + ph / 2, thick + 6.2, W, H, scale);
+            const pg = ctx3.createLinearGradient(pTL.x, pTL.y, pBR.x, pBR.y);
+            pg.addColorStop(0, '#475569'); pg.addColorStop(0.28, '#1e293b'); pg.addColorStop(0.55, '#0f172a'); pg.addColorStop(0.84, '#1e293b'); pg.addColorStop(1, '#334155');
+            drawPrism(roundedRectPts(sw.x, sw.y, pw, ph, 1.6, 5), thick + 3.2, thick + 6.2, pg, '#090e17', '#475569', 0.7);
+            const mainL = rot ? pw : ph, crossL = rot ? ph : pw, lw = crossL * 0.56, lh = Math.max(2.0, mainL * 0.085), lo = mainL * 0.28;
+            const localR = (al, rw, rh) => rot ? roundedRectPts(sw.x + al, sw.y, rh, rw, 0.7, 3) : roundedRectPts(sw.x, sw.y + al, rw, rh, 0.7, 3);
+            const topL = localR(-lo, lw, lh), botL = localR(lo * 1.12, lw * 0.62, Math.max(1.5, lh * 0.62));
+            if (state.backlit) { ctx3.save(); trace(topL, thick + 6.28); ctx3.shadowColor = '#38bdf8'; ctx3.shadowBlur = Math.max(6, 12 * state.cam3d.zoom); ctx3.fillStyle = '#38bdf8'; ctx3.fill(); ctx3.restore(); }
+            trace(topL, thick + 6.35); ctx3.fillStyle = state.backlit ? '#bae6fd' : '#334155'; ctx3.fill();
+            if (state.backlit) { ctx3.save(); trace(botL, thick + 6.28); ctx3.shadowColor = '#ef4444'; ctx3.shadowBlur = Math.max(4, 9 * state.cam3d.zoom); ctx3.fillStyle = '#ef4444'; ctx3.fill(); ctx3.restore(); }
+            trace(botL, thick + 6.35); ctx3.fillStyle = state.backlit ? '#fca5a5' : '#450a0a'; ctx3.fill();
+            [-1, 1].forEach((dir) => [0.39, 0.43].forEach((ro) => {
+              const al = dir * mainL * ro, rl = crossL * 0.34;
+              const p1 = rot ? projectPt(sw.x + al, sw.y - rl, thick + 6.36, W, H, scale) : projectPt(sw.x - rl, sw.y + al, thick + 6.36, W, H, scale);
+              const p2 = rot ? projectPt(sw.x + al, sw.y + rl, thick + 6.36, W, H, scale) : projectPt(sw.x + rl, sw.y + al, thick + 6.36, W, H, scale);
+              ctx3.strokeStyle = 'rgba(255,255,255,0.16)'; ctx3.lineWidth = Math.max(0.7, scale * 0.28);
+              ctx3.beginPath(); ctx3.moveTo(p1.x, p1.y); ctx3.lineTo(p2.x, p2.y); ctx3.stroke();
+            }));
+          }
+        }});
+        const br = getBreakerHole(sw);
+        if (br) {
+          hw.push({ depth: projectPt(br.x, br.y, thick, W, H, scale).z, draw: () => {
+            const hexPts = [], hr = br.capDiameter / 2;
+            for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + Math.PI / 6; hexPts.push({ x: br.x + Math.cos(a) * hr, y: br.y + Math.sin(a) * hr }); }
+            trace(circlePts(br.x + 0.8, br.y + 1.1, br.capDiameter * 1.04, 24), thick + 0.02); ctx3.fillStyle = 'rgba(0,0,0,0.40)'; ctx3.fill();
+            const hL = projectPt(br.x - hr, br.y - hr, thick + 2.8, W, H, scale), hR = projectPt(br.x + hr, br.y + hr, thick + 2.8, W, H, scale);
+            const hg = ctx3.createLinearGradient(hL.x, hL.y, hR.x, hR.y);
+            hg.addColorStop(0, '#334155'); hg.addColorStop(0.5, '#1e293b'); hg.addColorStop(1, '#0b0f19');
+            drawPrism(hexPts, thick, thick + 2.8, hg, '#0a0e17', isSel ? '#0284c7' : '#3f4b5e', isSel ? 1.5 : 0.75);
+            drawPrism(circlePts(br.x, br.y, br.capDiameter * 0.74, 24), thick + 2.8, thick + 5.2, '#1e293b', '#0f172a', '#334155', 0.65);
+            const dd = br.capDiameter * 0.62, dC = projectPt(br.x - dd * 0.14, br.y - dd * 0.14, thick + 6.6, W, H, scale), dE = projectPt(br.x + dd / 2, br.y, thick + 6.6, W, H, scale);
+            const dr = Math.max(2, Math.hypot(dE.x - dC.x, dE.y - dC.y));
+            const dg = ctx3.createRadialGradient(dC.x, dC.y, dr * 0.08, dC.x, dC.y, dr * 1.15);
+            dg.addColorStop(0, '#64748b'); dg.addColorStop(0.35, '#1e293b'); dg.addColorStop(1, '#020617');
+            drawPrism(circlePts(br.x, br.y, dd, 24), thick + 5.0, thick + 6.6, dg, '#020617', 'rgba(255,255,255,0.14)', 0.6);
+          }});
+        }
+      });
+      hw.sort((a, b) => b.depth - a.depth);
+      hw.forEach((item) => item.draw());
+    }
   }
 
   const svg2d = document.getElementById('canvas2d');
@@ -937,11 +1050,17 @@
   function renderControls() {
     document.getElementById('tab3d').classList.toggle('active', state.view === '3d');
     document.getElementById('tab2d').classList.toggle('active', state.view === '2d');
-    c3d.classList.toggle('hidden', state.view !== '3d');
+    document.getElementById('tabRender').classList.toggle('active', state.view === 'render');
+    c3d.classList.toggle('hidden', state.view === '2d');
     svg2d.classList.toggle('hidden', state.view !== '2d');
-    document.getElementById('statusBar').textContent = state.view === '3d'
-      ? `${dispVal(state.plate.width)} × ${dispVal(state.plate.height)} × ${dispVal(state.plate.thickness)} ${state.unit} · Drag to orbit 3D · Scroll to zoom`
-      : `${dispVal(state.plate.width)} × ${dispVal(state.plate.height)} ${state.unit} · Drag switches to reposition`;
+    const blBtn = document.getElementById('backlightBtn');
+    blBtn.classList.toggle('hidden', state.view !== 'render');
+    blBtn.classList.toggle('active', Boolean(state.backlit));
+    document.getElementById('statusBar').textContent = state.view === 'render'
+      ? `${dispVal(state.plate.width)} × ${dispVal(state.plate.height)} × ${dispVal(state.plate.thickness)} ${state.unit} · Installed hardware rendering · Drag to orbit · Scroll to zoom`
+      : state.view === '3d'
+        ? `${dispVal(state.plate.width)} × ${dispVal(state.plate.height)} × ${dispVal(state.plate.thickness)} ${state.unit} · Drag to orbit 3D · Scroll to zoom`
+        : `${dispVal(state.plate.width)} × ${dispVal(state.plate.height)} ${state.unit} · Drag switches to reposition`;
     document.querySelectorAll('[data-unit]').forEach((b) => b.classList.toggle('active', b.dataset.unit === state.unit));
     const isIn = state.unit === 'in';
     const coarseStep = isIn ? 0.05 : 1;
@@ -1072,6 +1191,8 @@
   document.getElementById('redoBtn').onclick = redo;
   document.getElementById('tab3d').onclick = () => { state.view = '3d'; renderAll(); };
   document.getElementById('tab2d').onclick = () => { state.view = '2d'; renderAll(); };
+  document.getElementById('tabRender').onclick = () => { state.view = 'render'; renderAll(); };
+  document.getElementById('backlightBtn').onclick = () => { state.backlit = !state.backlit; renderAll(); };
   document.querySelectorAll('[data-unit]').forEach((b) => b.onclick = () => { state.unit = b.dataset.unit; renderAll(); });
   let nameSnap = null;
   document.getElementById('plateName').onfocus = () => { nameSnap = snapshot(); };

@@ -4,6 +4,7 @@ import { DraftingCanvas } from './components/DraftingCanvas';
 import { ExportModal } from './components/ExportModal';
 import { LeftRail } from './components/LeftRail';
 import { RightInspector } from './components/RightInspector';
+import { RenderingView } from './components/RenderingView';
 import { TemplatesModal } from './components/TemplatesModal';
 import { TopBar } from './components/TopBar';
 import {
@@ -607,24 +608,35 @@ export default function App() {
           onDeleteSwitch={handleDeleteSwitch}
         />
 
-        <DraftingCanvas
-          plate={project.plate}
-          switches={project.switches}
-          cam={project.cam}
-          segments={segments}
-          selectedId={selectedId}
-          viewMode={viewMode}
-          unit={unit}
-          canUndo={history.length > 0}
-          canRedo={future.length > 0}
-          onSelectSwitch={setSelectedId}
-          onMoveSwitch={handleMoveSwitch}
-          onUndo={handleUndo}
-          onRedo={handleRedo}
-          onDistributeRow={handleDistributeRow}
-          onAlignCenterY={handleAlignCenterY}
-          onCenterPlate={handleCenterPlate}
-        />
+        {viewMode === 'rendering' ? (
+          <RenderingView
+            plate={project.plate}
+            switches={project.switches}
+            cam={project.cam}
+            selectedId={selectedId}
+            unit={unit}
+            onSelectSwitch={setSelectedId}
+          />
+        ) : (
+          <DraftingCanvas
+            plate={project.plate}
+            switches={project.switches}
+            cam={project.cam}
+            segments={segments}
+            selectedId={selectedId}
+            viewMode={viewMode}
+            unit={unit}
+            canUndo={history.length > 0}
+            canRedo={future.length > 0}
+            onSelectSwitch={setSelectedId}
+            onMoveSwitch={handleMoveSwitch}
+            onUndo={handleUndo}
+            onRedo={handleRedo}
+            onDistributeRow={handleDistributeRow}
+            onAlignCenterY={handleAlignCenterY}
+            onCenterPlate={handleCenterPlate}
+          />
+        )}
 
         <RightInspector
           selectedSwitch={selectedSwitch}

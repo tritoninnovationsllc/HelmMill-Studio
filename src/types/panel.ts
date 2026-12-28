@@ -1,6 +1,6 @@
 export type UnitMode = 'mm' | 'in';
 
-export type ViewMode = 'design' | 'blueprint' | 'toolpaths';
+export type ViewMode = 'design' | 'blueprint' | 'toolpaths' | 'rendering';
 
 export type SwitchShape = 'rocker' | 'circle';
 
