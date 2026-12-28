@@ -15,7 +15,7 @@ import {
 } from './data/presets';
 import { parseImportedPanelFile } from './lib/cadObj';
 import { buildToolpaths, downloadTextFile, sanitizeFileSlug } from './lib/camEngine';
-import { round3 } from './lib/geometry';
+import { autoSpaceAndCenterSwitches, round3 } from './lib/geometry';
 import {
   CamSettings,
   MaterialId,
@@ -397,6 +397,14 @@ export default function App() {
     });
   }, [commitProject, project.switches.length]);
 
+  const handleAutoSpace = useCallback(() => {
+    if (project.switches.length === 0) return;
+    commitProject((prev) => ({
+      ...prev,
+      switches: autoSpaceAndCenterSwitches(prev.plate, prev.switches),
+    }));
+  }, [commitProject, project.switches.length]);
+
   const handleLoadProject = useCallback(
     (next: PanelProject) => {
       setHistory((h) => [...h.slice(-(MAX_HISTORY - 1)), project]);
@@ -642,6 +650,7 @@ export default function App() {
             onDistributeRow={handleDistributeRow}
             onAlignCenterY={handleAlignCenterY}
             onCenterPlate={handleCenterPlate}
+            onAutoSpace={handleAutoSpace}
           />
         )}
 

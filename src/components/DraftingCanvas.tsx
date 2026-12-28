@@ -58,6 +58,7 @@ interface DraftingCanvasProps {
   onDistributeRow: () => void;
   onAlignCenterY: () => void;
   onCenterPlate: () => void;
+  onAutoSpace: () => void;
 }
 
 interface SnapGuide {
@@ -82,6 +83,7 @@ export function DraftingCanvas({
   onDistributeRow,
   onAlignCenterY,
   onCenterPlate,
+  onAutoSpace,
 }: DraftingCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -499,6 +501,14 @@ export function DraftingCanvas({
           className="px-2 py-1 text-[11px] font-medium text-slate-700 hover:text-slate-900 hover:bg-slate-100 rounded whitespace-nowrap cursor-pointer"
         >
           Center
+        </button>
+        <button
+          type="button"
+          onClick={onAutoSpace}
+          title="Automatically space all switches evenly horizontally and vertically and center on plate"
+          className="px-2 py-1 text-[11px] font-medium text-sky-700 bg-sky-50 hover:bg-sky-100 rounded whitespace-nowrap cursor-pointer"
+        >
+          Auto Space
         </button>
 
         <span className="w-px h-4 bg-slate-200 mx-1" aria-hidden="true" />

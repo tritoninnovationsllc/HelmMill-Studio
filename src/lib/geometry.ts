@@ -411,6 +411,99 @@ export function getSwitchEngravingPolylines(sw: SwitchElement): {
 }
 
 /**
+ * Automatically cluster switches into horizontal rows and distribute them with
+ * equidistant horizontal and vertical gaps, centered on the plate while accounting
+ * for installed switch bezels, engraved labels, header titles, and optional breakers.
+ */
+export function autoSpaceAndCenterSwitches(
+  plate: PlateConfig,
+  switches: SwitchElement[]
+): SwitchElement[] {
+  if (switches.length === 0) return switches;
+
+  const sortedByY = [...switches].sort((a, b) => a.y - b.y);
+  const rows: SwitchElement[][] = [];
+  const rowTol = 18;
+  for (const sw of sortedByY) {
+    let placed = false;
+    for (const row of rows) {
+      const avgY = row.reduce((acc, s) => acc + s.y, 0) / row.length;
+      if (Math.abs(sw.y - avgY) <= rowTol) {
+        row.push(sw);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) rows.push([sw]);
+  }
+  rows.sort(
+    (ra, rb) =>
+      ra.reduce((a, s) => a + s.y, 0) / ra.length -
+      rb.reduce((a, s) => a + s.y, 0) / rb.length
+  );
+
+  const headerReserve = plate.headerTitle.trim()
+    ? (plate.borderEnabled ? Math.max(5.5, plate.borderInset + 3.2) : 6.0) +
+      Math.max(2.2, plate.headerHeight) +
+      2
+    : plate.borderEnabled
+      ? plate.borderInset
+      : 0;
+  const botReserve = plate.borderEnabled ? plate.borderInset : 0;
+  const availH = Math.max(10, plate.height - headerReserve - botReserve);
+
+  const rowMetrics = rows.map((row) => {
+    row.sort((a, b) => a.x - b.x);
+    let topExt = 0;
+    let botExt = 0;
+    row.forEach((sw) => {
+      const inst = getSwitchInstalledBounds(sw);
+      const eng = getSwitchEngravingPolylines(sw);
+      const br = getBreakerHole(sw);
+      const topY = Math.min(
+        sw.y - inst.h / 2,
+        eng.totalBounds.minY,
+        br ? br.y - br.capDiameter / 2 : Infinity
+      );
+      const botY = Math.max(
+        sw.y + inst.h / 2,
+        eng.totalBounds.maxY,
+        br ? br.y + br.capDiameter / 2 : -Infinity
+      );
+      topExt = Math.max(topExt, sw.y - topY);
+      botExt = Math.max(botExt, botY - sw.y);
+    });
+    return { row, topExt, botExt, height: topExt + botExt };
+  });
+
+  const totalRowH = rowMetrics.reduce((acc, r) => acc + r.height, 0);
+  const gapY = (availH - totalRowH) / (rowMetrics.length + 1);
+  const nextPos = new Map<string, { x: number; y: number }>();
+
+  let cursorY = headerReserve + gapY;
+  for (const rm of rowMetrics) {
+    const targetY = round3(cursorY + rm.topExt);
+    const widths = rm.row.map((sw) => getSwitchInstalledBounds(sw).w);
+    const totalW = widths.reduce((a, b) => a + b, 0);
+    const gapX = (plate.width - totalW) / (rm.row.length + 1);
+    let cursorX = gapX;
+    rm.row.forEach((sw, i) => {
+      nextPos.set(sw.id, {
+        x: round3(cursorX + widths[i] / 2),
+        y: targetY,
+      });
+      cursorX += widths[i] + gapX;
+    });
+    cursorY += rm.height + gapY;
+  }
+
+  return switches.map((sw) => {
+    const pos = nextPos.get(sw.id);
+    return pos ? { ...sw, x: pos.x, y: pos.y } : sw;
+  });
+}
+
+/**
  * Resolve stock dimensions and finished panel placement relative to the stock.
  * Offset X is from stock left edge to panel left edge (mm).
  * Offset Y is from stock bottom/front edge to panel bottom edge (mm).
