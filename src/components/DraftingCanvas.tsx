@@ -3,6 +3,7 @@ import {
   AlignHorizontalDistributeCenter,
   AlignVerticalJustifyCenter,
   Grid3x3,
+  Layers,
   Magnet,
   Maximize2,
   Pause,
@@ -30,7 +31,7 @@ import {
   round3,
   roundedRectPoints,
 } from '../lib/geometry';
-import { getChamferMetrics } from '../lib/camEngine';
+import { getChamferMetrics, isInTab } from '../lib/camEngine';
 import { textToPolylines } from '../lib/vectorFont';
 import {
   CamSettings,
@@ -110,6 +111,7 @@ export function DraftingCanvas({
   // Toolpath simulation state
   const [simPlaying, setSimPlaying] = useState(false);
   const [simProgress, setSimProgress] = useState(0); // 0..1
+  const [showStockRemoval, setShowStockRemoval] = useState(true);
 
   const material = MATERIAL_SPECS[plate.materialId];
   const isBlueprint = viewMode === 'blueprint';
@@ -181,26 +183,50 @@ export function DraftingCanvas({
     [plate, switches]
   );
 
-  // Precompute toolpath playback polyline sample points
+  // Precompute toolpath playback polyline sample points and per-segment cut intervals
   const simData = useMemo(() => {
     const samples: Array<{ x: number; y: number; kind: ToolpathSegment['kind']; label: string }> = [];
+    const segRanges: Array<{
+      seg: ToolpathSegment;
+      pts: Point2D[];
+      startDist: number;
+      endDist: number;
+      cutLen: number;
+    }> = [];
     let totalLen = 0;
     const cumLengths: number[] = [];
 
     segments.forEach((seg) => {
       const pts = seg.closed ? [...seg.points, seg.points[0]] : seg.points;
+      if (pts.length === 0) return;
+      let segStartDist = totalLen;
+      let cutLen = 0;
+
       pts.forEach((p, idx) => {
         if (samples.length > 0) {
           const prev = samples[samples.length - 1];
           const d = Math.hypot(p.x - prev.x, p.y - prev.y);
           totalLen += idx === 0 ? d * 0.4 : d;
+          if (idx === 0) {
+            segStartDist = totalLen;
+          } else {
+            cutLen += d;
+          }
         }
         samples.push({ x: p.x, y: p.y, kind: seg.kind, label: seg.label });
         cumLengths.push(totalLen);
       });
+
+      segRanges.push({
+        seg,
+        pts,
+        startDist: segStartDist,
+        endDist: totalLen,
+        cutLen,
+      });
     });
 
-    return { samples, cumLengths, totalLen };
+    return { samples, cumLengths, totalLen, segRanges };
   }, [segments]);
 
   useEffect(() => {
@@ -237,6 +263,65 @@ export function DraftingCanvas({
     }
     return simData.samples[idx];
   }, [isToolpaths, simData, simProgress]);
+
+  const simTargetDist = simProgress * simData.totalLen;
+
+  const chamferMetrics = useMemo(
+    () => (cam.chamferEnabled ? getChamferMetrics(plate, cam) : null),
+    [plate, cam]
+  );
+
+  // Build SVG path(s) for the carved portion of a segment up to maxCutDist, optionally leaving holding tabs intact
+  const buildCarvedPath = (
+    pts: Point2D[],
+    maxCutDist: number,
+    totalCutLen: number,
+    skipTabs: boolean
+  ): string => {
+    if (pts.length === 0 || maxCutDist < 0) return '';
+    if (pts.length === 1) {
+      return `M ${round3(pts[0].x)} ${round3(pts[0].y)} L ${round3(pts[0].x)} ${round3(pts[0].y)}`;
+    }
+    const parts: string[] = [];
+    let acc = 0;
+    let drawing = false;
+
+    for (let i = 1; i < pts.length && acc < maxCutDist; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const d = Math.hypot(b.x - a.x, b.y - a.y);
+      if (d < 1e-4) continue;
+      const segEnd = Math.min(d, maxCutDist - acc);
+      const tEnd = segEnd / d;
+      const bx = a.x + (b.x - a.x) * tEnd;
+      const by = a.y + (b.y - a.y) * tEnd;
+      const midDist = acc + segEnd / 2;
+      const inTab = skipTabs && isInTab(midDist, totalCutLen, cam.tabWidth);
+
+      if (inTab) {
+        drawing = false;
+      } else {
+        if (!drawing) {
+          parts.push(`M ${round3(a.x)} ${round3(a.y)}`);
+          drawing = true;
+        }
+        parts.push(`L ${round3(bx)} ${round3(by)}`);
+      }
+      acc += d;
+    }
+
+    return parts.join(' ');
+  };
+
+  const activeToolLabel = useMemo(() => {
+    if (!activeSimPoint) return '';
+    if (activeSimPoint.kind === 'engrave') return 'T1 · Engrave';
+    if (activeSimPoint.kind === 'chamfer') return 'T2 · Chamfer';
+    const tNum = cam.chamferEnabled ? 'T3' : 'T2';
+    if (activeSimPoint.kind === 'cutout') return `${tNum} · Cutout`;
+    if (activeSimPoint.kind === 'mounting') return `${tNum} · Mount`;
+    return `${tNum} · Perimeter`;
+  }, [activeSimPoint, cam.chamferEnabled]);
 
   // Screen <-> Plate mm coordinate helper
   const screenToPlateMm = (clientX: number, clientY: number): Point2D => {
@@ -612,6 +697,12 @@ export function DraftingCanvas({
             <path d="M0 2 Q12 1.2 24 2 T48 2" fill="none" stroke="#3b200c" strokeOpacity="0.22" strokeWidth="0.7" />
             <path d="M0 5 Q16 5.9 32 5 T48 5" fill="none" stroke="#d8a26a" strokeOpacity="0.18" strokeWidth="0.6" />
             <path d="M0 8 Q14 7.3 28 8 T48 8" fill="none" stroke="#3b200c" strokeOpacity="0.18" strokeWidth="0.55" />
+          </pattern>
+
+          {/* CNC spoilboard surface revealed where material is milled all the way through */}
+          <pattern id="spoilboard-pattern" width="6" height="6" patternUnits="userSpaceOnUse">
+            <rect width="6" height="6" fill="#d8cfc0" />
+            <path d="M0 6 L6 0 M-1 1 L1 -1 M5 7 L7 5" stroke="#b9ad99" strokeOpacity="0.45" strokeWidth="0.55" />
           </pattern>
 
           {/* Panel drop shadow */}
@@ -1373,6 +1464,166 @@ export function DraftingCanvas({
           {/* Toolpaths Overlay */}
           {isToolpaths && (
             <g pointerEvents="none">
+              {/* Live Stock Material Removal Simulation */}
+              {showStockRemoval && (
+                <g>
+                  {/* Unmachined raw stock sheet */}
+                  <rect
+                    x={stock.svgX}
+                    y={stock.svgY}
+                    width={stock.stockWidth}
+                    height={stock.stockHeight}
+                    rx={1.2}
+                    ry={1.2}
+                    fill={
+                      plate.materialId === 'carbon-fiber'
+                        ? 'url(#carbon-pattern)'
+                        : 'url(#panel-grad)'
+                    }
+                    stroke={stock.fitsPlate ? '#0f766e' : '#d97706'}
+                    strokeWidth={1.6 * strokeInv}
+                    strokeDasharray={`${5 * strokeInv} ${3.5 * strokeInv}`}
+                    opacity={0.96}
+                  />
+                  {(plate.materialId === 'brushed-aluminum' ||
+                    plate.materialId === 'black-anodized' ||
+                    plate.materialId === 'red-anodized' ||
+                    plate.materialId === 'blue-anodized' ||
+                    plate.materialId === 'brushed-brass') && (
+                    <rect
+                      x={stock.svgX}
+                      y={stock.svgY}
+                      width={stock.stockWidth}
+                      height={stock.stockHeight}
+                      fill="url(#brushed-pattern)"
+                      opacity={0.9}
+                    />
+                  )}
+                  {plate.materialId === 'teak-wood' && (
+                    <rect
+                      x={stock.svgX}
+                      y={stock.svgY}
+                      width={stock.stockWidth}
+                      height={stock.stockHeight}
+                      fill="url(#teak-pattern)"
+                      opacity={0.9}
+                    />
+                  )}
+
+                  {/* Subtle un-cut finished panel outline reference on top of raw stock */}
+                  <rect
+                    x={0}
+                    y={0}
+                    width={plate.width}
+                    height={plate.height}
+                    rx={plate.cornerRadius}
+                    ry={plate.cornerRadius}
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeOpacity={0.22}
+                    strokeWidth={0.85 * strokeInv}
+                    strokeDasharray={`${3.5 * strokeInv} ${2.5 * strokeInv}`}
+                  />
+
+                  {/* Progressively carved material grooves & through-cuts */}
+                  {simData.segRanges.map((item) => {
+                    if (simTargetDist < item.startDist) return null;
+                    const localCut = Math.max(0, simTargetDist - item.startDist);
+                    const done = simTargetDist >= item.endDist - 0.01;
+                    const { seg, pts, cutLen } = item;
+
+                    if (seg.kind === 'engrave') {
+                      const d = done
+                        ? polylineToSvgPath(seg.points, seg.closed)
+                        : buildCarvedPath(pts, localCut, cutLen, false);
+                      if (!d) return null;
+                      return (
+                        <path
+                          key={`rm-${seg.id}`}
+                          d={d}
+                          fill="none"
+                          stroke={material.engraveColor}
+                          strokeWidth={Math.max(0.55, cam.engraveToolDiameter * 1.15)}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      );
+                    }
+
+                    if (seg.kind === 'chamfer') {
+                      const d = done
+                        ? polylineToSvgPath(seg.points, seg.closed)
+                        : buildCarvedPath(pts, localCut, cutLen, false);
+                      if (!d) return null;
+                      const bevelW = Math.max(0.9, (chamferMetrics?.bevelWidthMm ?? 0.8) * 1.9);
+                      return (
+                        <g key={`rm-${seg.id}`}>
+                          <path
+                            d={d}
+                            fill="none"
+                            stroke="#0f172a"
+                            strokeOpacity={0.35}
+                            strokeWidth={bevelW + 0.35}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                          <path
+                            d={d}
+                            fill="none"
+                            stroke="#ddd6fe"
+                            strokeOpacity={0.82}
+                            strokeWidth={bevelW}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </g>
+                      );
+                    }
+
+                    const isPerim = seg.kind === 'perimeter';
+                    const skipTabs = isPerim && Boolean(cam.useTabs);
+                    const d =
+                      done && !skipTabs
+                        ? polylineToSvgPath(seg.points, seg.closed)
+                        : buildCarvedPath(pts, done ? cutLen : localCut, cutLen, skipTabs);
+                    if (!d) return null;
+                    const kerf = Math.max(0.6, cam.cutToolDiameter);
+
+                    return (
+                      <g key={`rm-${seg.id}`}>
+                        {/* When an internal cutout/hole finishes, expose spoilboard inside the dropped slug */}
+                        {done && !isPerim && seg.closed && seg.points.length > 2 && (
+                          <path
+                            d={polylineToSvgPath(seg.points, true)}
+                            fill="url(#spoilboard-pattern)"
+                            stroke="none"
+                          />
+                        )}
+                        {/* Slight dark bevel rim around milled edge */}
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="#0f172a"
+                          strokeOpacity={0.42}
+                          strokeWidth={kerf + 0.45}
+                          strokeLinecap={skipTabs ? 'butt' : 'round'}
+                          strokeLinejoin="round"
+                        />
+                        {/* Full-width physical end-mill kerf revealing spoilboard */}
+                        <path
+                          d={d}
+                          fill="none"
+                          stroke="url(#spoilboard-pattern)"
+                          strokeWidth={kerf}
+                          strokeLinecap={skipTabs ? 'butt' : 'round'}
+                          strokeLinejoin="round"
+                        />
+                      </g>
+                    );
+                  })}
+                </g>
+              )}
+
               {/* Rapid G0 travel moves */}
               {rapidSegments.map((rm, i) => (
                 <line
@@ -1384,7 +1635,7 @@ export function DraftingCanvas({
                   stroke="#94a3b8"
                   strokeWidth={0.8 * strokeInv}
                   strokeDasharray={`${3 * strokeInv} ${3 * strokeInv}`}
-                  opacity={0.75}
+                  opacity={showStockRemoval ? 0.35 : 0.75}
                 />
               ))}
 
@@ -1402,6 +1653,7 @@ export function DraftingCanvas({
                   }
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  opacity={showStockRemoval ? 0.48 : 1}
                 />
               ))}
 
@@ -1629,6 +1881,24 @@ export function DraftingCanvas({
             <span className="text-[11px] font-mono text-slate-600 tabular-nums whitespace-nowrap">
               {Math.round(simProgress * 100)}%
             </span>
+            {activeToolLabel && simProgress > 0 && (
+              <span className="px-1.5 py-0.5 text-[10px] font-mono font-medium text-slate-700 bg-slate-100 rounded whitespace-nowrap">
+                {activeToolLabel}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowStockRemoval((v) => !v)}
+              title="Toggle live stock material removal simulation"
+              className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border transition-colors cursor-pointer whitespace-nowrap ${
+                showStockRemoval
+                  ? 'bg-slate-900 border-slate-900 text-white'
+                  : 'bg-white border-slate-200 text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Layers className="w-3 h-3" />
+              Stock Removal
+            </button>
             <span className="inline-flex items-center gap-3 pl-2.5 border-l border-slate-200 text-[11px] text-slate-700 whitespace-nowrap">
               <span className="flex items-center gap-1.5 font-medium" title="Raw stock boundary around finished panel">
                 <i className={`w-3.5 border-t-2 border-dashed inline-block ${stock.fitsPlate ? 'border-teal-700' : 'border-amber-600'}`} />

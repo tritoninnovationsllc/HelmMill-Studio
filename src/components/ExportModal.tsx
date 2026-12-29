@@ -209,8 +209,8 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                     </div>
                     <div className="text-[11px] text-sky-100">
                       {project.cam.chamferEnabled
-                        ? 'Uses M6 T1 / M6 T2 / M6 T3 tool change & TLO probes'
-                        : 'Uses M6 T1 / M6 T2 tool change & TLO probe'}
+                        ? 'M600 pause + M6 T1 / T2 / T3 tool changes'
+                        : 'M600 pause + M6 T1 / T2 tool change'}
                     </div>
                   </div>
                   <Download className="w-4 h-4 shrink-0" />
@@ -242,7 +242,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                 <Download className="w-4 h-4 text-slate-200 shrink-0" />
               </button>
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                Includes stock setup, Engraving, Cutouts, Mounting Holes, and Perimeter layers, plus linked 2D contour toolpaths (tools, depths, feeds, safe Z, tabs) and 3D toolpath geometry. Click Recalculate in Makera Studio to verify before running.
+                Includes stock setup, Engraving, Cutouts, Mounting Holes, and Perimeter layers, plus linked 2D contour toolpaths (tools, depths, feeds, safe Z, tabs) and 3D toolpath geometry. In Makera Studio, verify each tool’s <strong>Feed Rate</strong> and <strong>Plunge Rate</strong> are non-zero and click <strong>Recalculate</strong> before generating Z1 G-code (or download our ready-to-mill <strong>.nc</strong> files above directly).
               </p>
               {exportError && (
                 <div className="p-2 rounded border border-red-200 bg-red-50 text-[11px] text-red-800">

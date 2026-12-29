@@ -23,6 +23,18 @@ import {
 } from './geometry';
 import { textToPolylines } from './vectorFont';
 
+function safeRate(val: number | undefined, fallback: number, min = 30): number {
+  return typeof val === 'number' && Number.isFinite(val) && val > 0
+    ? Math.max(min, Math.round(val))
+    : Math.max(min, Math.round(fallback));
+}
+
+function safePositive(val: number | undefined, fallback: number, min = 0.05): number {
+  return typeof val === 'number' && Number.isFinite(val) && val > 0
+    ? Math.max(min, val)
+    : Math.max(min, fallback);
+}
+
 function toCnc(pt: Point2D, plate: PlateConfig, cam: CamSettings): Point2D {
   const stock = getStockPlacement(plate, cam);
   // Stock bottom-left coordinates (mm, X right, Y up)
@@ -281,22 +293,24 @@ export function buildToolpaths(project: PanelProject): {
     totalRapidDistanceMm += rapidDist;
     rapidTimeMinutes += rapidDist / rapidRate;
 
+    const cutFeedSafe = safeRate(cam.cutFeed, 600);
+    const cutPlungeSafe = safeRate(cam.cutPlunge, 200);
     const opFeed =
       seg.kind === 'engrave'
-        ? cam.engraveFeed
+        ? safeRate(cam.engraveFeed, 500)
         : seg.kind === 'chamfer'
-          ? (cam.chamferFeed ?? Math.round(cam.cutFeed * 0.9))
-          : cam.cutFeed;
+          ? safeRate(cam.chamferFeed, Math.round(cutFeedSafe * 0.9))
+          : cutFeedSafe;
     const opPlunge =
       seg.kind === 'engrave'
-        ? cam.engravePlunge
+        ? safeRate(cam.engravePlunge, 200)
         : seg.kind === 'chamfer'
-          ? (cam.chamferPlunge ?? Math.round(cam.cutPlunge * 0.85))
-          : cam.cutPlunge;
+          ? safeRate(cam.chamferPlunge, Math.round(cutPlungeSafe * 0.85))
+          : cutPlungeSafe;
     const segCutDist = len * seg.passes;
     totalCutDistanceMm += segCutDist;
     cutTimeMinutes += segCutDist / Math.max(50, opFeed);
-    cutTimeMinutes += (seg.depth + cam.safeZ) / Math.max(50, opPlunge);
+    cutTimeMinutes += (seg.depth + safePositive(cam.safeZ, 5, 1)) / Math.max(50, opPlunge);
     prevPos = seg.closed ? seg.points[0] : seg.points[seg.points.length - 1];
   }
 
@@ -343,23 +357,22 @@ function appendSegmentGcode(
 ) {
   const isEngrave = seg.kind === 'engrave';
   const isChamfer = seg.kind === 'chamfer';
-  const feed = Math.round(
-    isEngrave
-      ? cam.engraveFeed
-      : isChamfer
-        ? (cam.chamferFeed ?? Math.round(cam.cutFeed * 0.9))
-        : cam.cutFeed
-  );
-  const plunge = Math.round(
-    isEngrave
-      ? cam.engravePlunge
-      : isChamfer
-        ? (cam.chamferPlunge ?? Math.round(cam.cutPlunge * 0.85))
-        : cam.cutPlunge
-  );
-  const safeZ = round3(cam.safeZ);
-  const totalDepth = round3(seg.depth);
-  const stepdown = isEngrave || isChamfer ? totalDepth : Math.max(0.1, cam.cutStepdown);
+  const cutFeedSafe = safeRate(cam.cutFeed, 600);
+  const cutPlungeSafe = safeRate(cam.cutPlunge, 200);
+  const feed = isEngrave
+    ? safeRate(cam.engraveFeed, 500)
+    : isChamfer
+      ? safeRate(cam.chamferFeed, Math.round(cutFeedSafe * 0.9))
+      : cutFeedSafe;
+  const plunge = isEngrave
+    ? safeRate(cam.engravePlunge, 200)
+    : isChamfer
+      ? safeRate(cam.chamferPlunge, Math.round(cutPlungeSafe * 0.85))
+      : cutPlungeSafe;
+  const safeZ = round3(safePositive(cam.safeZ, 5, 1));
+  const totalDepth = round3(safePositive(seg.depth, 0.25, 0.05));
+  const stepdown =
+    isEngrave || isChamfer ? totalDepth : safePositive(cam.cutStepdown, 1.0, 0.1);
   const tabZ = seg.hasTabs ? -round3(Math.max(0.2, totalDepth - cam.tabHeight)) : -totalDepth;
 
   lines.push(`(${seg.label})`);
@@ -450,11 +463,18 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
           ];
         })()
       : []),
+    ...(mode === 'combined'
+      ? [
+          `(Tool Change Note: Uses M600 pause + M6 between tools; press Resume after swapping bits)`,
+        ]
+      : []),
     `(Generated: ${new Date().toISOString()})`,
     `G21 (Millimeters)`,
     `G90 (Absolute positioning)`,
+    `G17 (XY plane selection)`,
     `G54 (Work coordinate system)`,
-    `G0 Z${round3(cam.safeZ)}`,
+    `G94 (Feed rate in mm/min)`,
+    `G0 Z${round3(safePositive(cam.safeZ, 5, 1))}`,
     ``,
   ];
 
@@ -471,7 +491,7 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
     lines.push(`(=== OPERATION ${opNum}: ENGRAVING ===)`);
     lines.push(`(Tool: T1 - ${cam.engraveToolDiameter} mm V-bit / Engraving bit | Depth: ${cam.engraveDepth} mm)`);
     lines.push(`M6 T1`);
-    lines.push(`M3 S${Math.round(cam.engraveRpm)}`);
+    lines.push(`M3 S${safeRate(cam.engraveRpm, 10000, 1000)}`);
     lines.push(`G4 P1.5`);
     engraveSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));
     lines.push(`M5`);
@@ -484,8 +504,11 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
     const cm = getChamferMetrics(plate, cam);
     if (prevEmitted) {
       lines.push(`(=== TOOL CHANGE FOR MAKERA Z1 ===)`);
-      lines.push(`G0 Z${round3(Math.max(cam.safeZ, 25))}`);
-      lines.push(`(Swap to T${chamferToolNum}: ${cm.toolDia} mm ${cm.angle} deg chamfer bit and follow tool-change/TLO prompt)`);
+      lines.push(`M5 (Ensure spindle is stopped)`);
+      lines.push(`G0 Z${round3(Math.max(safePositive(cam.safeZ, 5, 1), 25))} (Safe tool-change clearance)`);
+      lines.push(`G0 X0 Y0 (Park near work origin for manual bit swap)`);
+      lines.push(`(Swap to T${chamferToolNum}: ${cm.toolDia} mm ${cm.angle} deg chamfer bit)`);
+      lines.push(`M600 (Pause for manual tool change — press Resume after swapping bit)`);
     } else {
       lines.push(`(Tool: T${chamferToolNum} - ${cm.toolDia} mm ${cm.angle} deg chamfer bit)`);
     }
@@ -493,7 +516,7 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
     lines.push(``);
     lines.push(`(=== OPERATION ${opNum}: OUTER PERIMETER CHAMFER ===)`);
     lines.push(`(Bevel: ${cm.bevelAngleDeg} deg | Depth: ${cm.depth} mm | Top width: ${cm.bevelWidthMm} mm | Tool Z: -${cm.totalPlungeDepthMm} mm)`);
-    lines.push(`M3 S${Math.round(cam.chamferRpm ?? cam.cutRpm)}`);
+    lines.push(`M3 S${safeRate(cam.chamferRpm ?? cam.cutRpm, 10000, 1000)}`);
     lines.push(`G4 P1.5`);
     chamferSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));
     lines.push(`M5`);
@@ -505,8 +528,11 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
   if (emitCut) {
     if (prevEmitted) {
       lines.push(`(=== TOOL CHANGE FOR MAKERA Z1 ===)`);
-      lines.push(`G0 Z${round3(Math.max(cam.safeZ, 25))}`);
-      lines.push(`(Swap to T${cutToolNum}: ${cam.cutToolDiameter} mm flat end mill and follow tool-change/TLO prompt)`);
+      lines.push(`M5 (Ensure spindle is stopped)`);
+      lines.push(`G0 Z${round3(Math.max(safePositive(cam.safeZ, 5, 1), 25))} (Safe tool-change clearance)`);
+      lines.push(`G0 X0 Y0 (Park near work origin for manual bit swap)`);
+      lines.push(`(Swap to T${cutToolNum}: ${cam.cutToolDiameter} mm flat end mill)`);
+      lines.push(`M600 (Pause for manual tool change — press Resume after swapping bit)`);
     } else {
       lines.push(`(Tool: T${cutToolNum} - ${cam.cutToolDiameter} mm flat end mill)`);
     }
@@ -514,7 +540,7 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
     lines.push(``);
     lines.push(`(=== OPERATION ${opNum}: CUTOUTS & PROFILE ===)`);
     lines.push(`(Tool: T${cutToolNum} - ${cam.cutToolDiameter} mm flat end mill | Stepdown: ${cam.cutStepdown} mm)`);
-    lines.push(`M3 S${Math.round(cam.cutRpm)}`);
+    lines.push(`M3 S${safeRate(cam.cutRpm, 10000, 1000)}`);
     lines.push(`G4 P1.5`);
     cutSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));
     lines.push(`M5`);

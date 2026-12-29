@@ -465,10 +465,12 @@ function build3dToolpathLines(
   for (const seg of segs) {
     if (seg.points.length === 0) continue;
     const isEngrave = seg.kind === 'engrave';
-    const feed = isEngrave ? cam.engraveFeed : cam.cutFeed;
-    const plunge = isEngrave ? cam.engravePlunge : cam.cutPlunge;
-    const totalDepth = round3(seg.depth);
-    const stepdown = isEngrave ? totalDepth : Math.max(0.1, cam.cutStepdown);
+    const rawFeed = isEngrave ? cam.engraveFeed : cam.cutFeed;
+    const rawPlunge = isEngrave ? cam.engravePlunge : cam.cutPlunge;
+    const feed = Number.isFinite(rawFeed) && rawFeed > 0 ? Math.max(30, rawFeed) : isEngrave ? 500 : 600;
+    const plunge = Number.isFinite(rawPlunge) && rawPlunge > 0 ? Math.max(30, rawPlunge) : 200;
+    const totalDepth = round3(Math.max(0.05, Number.isFinite(seg.depth) ? seg.depth : 0.25));
+    const stepdown = isEngrave ? totalDepth : Math.max(0.1, Number.isFinite(cam.cutStepdown) ? cam.cutStepdown : 1.0);
     const tabZ = seg.hasTabs ? -round3(Math.max(0.2, totalDepth - cam.tabHeight)) : -totalDepth;
 
     const toMks = (p: { x: number; y: number }) => ({
@@ -776,24 +778,30 @@ function buildMakeraToolpaths(
   const safeZ = round3(Math.max(1, cam.safeZ));
   const retractZ = round3(Math.min(3, safeZ));
 
+  const safeEngFeed = Number.isFinite(cam.engraveFeed) && cam.engraveFeed > 0 ? Math.max(30, Math.round(cam.engraveFeed)) : 500;
+  const safeEngRpm = Number.isFinite(cam.engraveRpm) && cam.engraveRpm > 0 ? Math.max(1000, Math.round(cam.engraveRpm)) : 10000;
+  const safeCutFeed = Number.isFinite(cam.cutFeed) && cam.cutFeed > 0 ? Math.max(30, Math.round(cam.cutFeed)) : 600;
+  const safeCutRpm = Number.isFinite(cam.cutRpm) && cam.cutRpm > 0 ? Math.max(1000, Math.round(cam.cutRpm)) : 10000;
+  const safeStepdown = Number.isFinite(cam.cutStepdown) && cam.cutStepdown > 0 ? Math.max(0.1, cam.cutStepdown) : 1.0;
+
   const engraveTool: MksPrjTool = {
-    diameter: round3(cam.engraveToolDiameter),
-    feedrate: Math.round(cam.engraveFeed),
+    diameter: round3(Math.max(0.1, cam.engraveToolDiameter || 0.2)),
+    feedrate: safeEngFeed,
     halfAngle: 15,
-    spindleSpeed: Math.round(cam.engraveRpm),
-    stepDown: round3(Math.max(0.05, cam.engraveDepth)),
-    tipDiameter: round3(cam.engraveToolDiameter),
-    toolName: `${round3(cam.engraveToolDiameter)}mm V-Bit`,
+    spindleSpeed: safeEngRpm,
+    stepDown: round3(Math.max(0.05, cam.engraveDepth || 0.25)),
+    tipDiameter: round3(Math.max(0.05, cam.engraveToolDiameter || 0.2)),
+    toolName: `${round3(Math.max(0.1, cam.engraveToolDiameter || 0.2))}mm V-Bit`,
     toolNumber: 1,
     toolType: 0,
   };
 
   const cutTool: MksPrjTool = {
-    diameter: round3(cam.cutToolDiameter),
-    feedrate: Math.round(cam.cutFeed),
-    spindleSpeed: Math.round(cam.cutRpm),
-    stepDown: round3(Math.max(0.1, cam.cutStepdown)),
-    toolName: `${round3(cam.cutToolDiameter)}mm Flat End`,
+    diameter: round3(Math.max(0.5, cam.cutToolDiameter || 3.175)),
+    feedrate: safeCutFeed,
+    spindleSpeed: safeCutRpm,
+    stepDown: round3(safeStepdown),
+    toolName: `${round3(Math.max(0.5, cam.cutToolDiameter || 3.175))}mm Flat End`,
     toolNumber: 2,
     toolType: 1,
   };

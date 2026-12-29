@@ -10,6 +10,7 @@ import { TopBar } from './components/TopBar';
 import { TutorialModal } from './components/TutorialModal';
 import {
   createDefaultProject,
+  DEFAULT_CAM_SETTINGS,
   MATERIAL_SPECS,
   SWITCH_PRESETS,
 } from './data/presets';
@@ -31,13 +32,36 @@ const STORAGE_CURRENT_KEY = 'helmmill_current_project_v1';
 const STORAGE_SAVED_KEY = 'helmmill_saved_projects_v1';
 const MAX_HISTORY = 40;
 
+function normalizeProject(parsed: PanelProject): PanelProject {
+  const mat = MATERIAL_SPECS[parsed.plate.materialId] ?? MATERIAL_SPECS['black-acrylic'];
+  return {
+    ...parsed,
+    cam: {
+      ...DEFAULT_CAM_SETTINGS,
+      engraveDepth: mat.defaultEngraveDepth,
+      engraveFeed: mat.defaultEngraveFeed,
+      engravePlunge: mat.defaultEngravePlunge,
+      engraveRpm: mat.defaultEngraveRpm,
+      cutFeed: mat.defaultCutFeed,
+      cutPlunge: mat.defaultCutPlunge,
+      cutStepdown: mat.defaultCutStepdown,
+      cutRpm: mat.defaultCutRpm,
+      ...Object.fromEntries(
+        Object.entries(parsed.cam).filter(
+          ([, v]) => v !== undefined && v !== null && (typeof v !== 'number' || Number.isFinite(v))
+        )
+      ),
+    } as CamSettings,
+  };
+}
+
 function loadInitialProject(): PanelProject {
   try {
     const raw = localStorage.getItem(STORAGE_CURRENT_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as PanelProject;
       if (parsed?.plate && Array.isArray(parsed?.switches) && parsed?.cam) {
-        return parsed;
+        return normalizeProject(parsed);
       }
     }
   } catch {
@@ -51,7 +75,11 @@ function loadSavedProjects(): PanelProject[] {
     const raw = localStorage.getItem(STORAGE_SAVED_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((p): p is PanelProject => Boolean(p?.plate && Array.isArray(p?.switches) && p?.cam))
+          .map(normalizeProject);
+      }
     }
   } catch {
     // Ignore storage parse failure
