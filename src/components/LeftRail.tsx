@@ -274,7 +274,7 @@ export function LeftRail({
 
         {(exceedsX || exceedsY) && (
           <p className="text-[11px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded px-2.5 py-1.5">
-            Exceeds Makera Z1 bed limit ({MAKERA_Z1_SPECS.workX} × {MAKERA_Z1_SPECS.workY} mm).
+            Exceeds Makera Z1 bed limit ({formatDim(MAKERA_Z1_SPECS.workX, unit)} × {formatDim(MAKERA_Z1_SPECS.workY, unit)}).
           </p>
         )}
       </section>

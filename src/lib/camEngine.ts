@@ -137,6 +137,64 @@ export function getChamferMetrics(plate: PlateConfig, cam: CamSettings) {
   };
 }
 
+/** True when standard mounting-hole countersinks are enabled and holes exist on the plate */
+export function hasCountersinkToolpath(plate: PlateConfig): boolean {
+  return Boolean(plate.mountingCountersink && getMountingHoles(plate).length > 0);
+}
+
+/** True when Operation 02 (T2 chamfer bit) has at least one feature to cut (perimeter bevel and/or countersinks) */
+export function hasChamferOperation(plate: PlateConfig, cam: CamSettings): boolean {
+  return Boolean(cam.chamferEnabled) || hasCountersinkToolpath(plate);
+}
+
+/**
+ * Compute plunge depth and circular-interpolation orbit radius so the T2 chamfer bit
+ * cuts the exact target major countersink diameter at Z = 0, staying within both the
+ * bit's flute length and the plate thickness.
+ */
+export function getCountersinkToolpathMetrics(plate: PlateConfig, cam: CamSettings) {
+  const cm = getChamferMetrics(plate, cam);
+  const cs = getMountingCountersinkSpec(plate);
+  const holeDia = Math.max(1, plate.mountingHoleDiameter);
+  const halfRad = ((cm.angle / 2) * Math.PI) / 180;
+  const tanHalf = Math.tan(halfRad);
+  const maxDepthByPlate = Math.max(0.3, plate.thickness - 0.2);
+  const maxDepthByFlute = Math.max(0.3, cm.maxFluteDepthMm * 0.95);
+  const wantsDirectPlunge = cs.diameterMm <= cm.toolDia + 0.01;
+
+  let plungeDepthMm: number;
+  let orbitRadiusMm: number;
+  let unclampedDepth: number;
+
+  if (wantsDirectPlunge) {
+    unclampedDepth = Math.max(0.1, (cs.diameterMm - cm.tipDia) / (2 * tanHalf));
+    plungeDepthMm = Math.min(unclampedDepth, maxDepthByFlute, maxDepthByPlate);
+    orbitRadiusMm = 0;
+  } else {
+    unclampedDepth = Math.max(0.2, (cs.diameterMm - holeDia) / (2 * tanHalf));
+    plungeDepthMm = Math.min(unclampedDepth, maxDepthByFlute, maxDepthByPlate);
+    const bitDiaAtSurface = cm.tipDia + 2 * plungeDepthMm * tanHalf;
+    orbitRadiusMm = Math.max(0, (cs.diameterMm - bitDiaAtSurface) / 2);
+  }
+
+  const angleMismatch = Math.abs(cm.angle - cs.angleDeg) > 1;
+  const cappedByPlate = unclampedDepth > maxDepthByPlate && plungeDepthMm >= maxDepthByPlate - 1e-4;
+  const stepdown = Math.min(0.8, Math.max(0.3, safePositive(cam.cutStepdown, 0.8, 0.1)));
+  const passes = Math.max(1, Math.ceil(plungeDepthMm / stepdown));
+
+  return {
+    cs,
+    cm,
+    isDirectPlunge: orbitRadiusMm <= 0.12,
+    plungeDepthMm: round3(plungeDepthMm),
+    orbitRadiusMm: round3(orbitRadiusMm),
+    stepdownMm: round3(stepdown),
+    passes,
+    angleMismatch,
+    cappedByPlate,
+  };
+}
+
 /** Compute ordered, tool-compensated CNC toolpaths for preview & G-code export */
 export function buildToolpaths(project: PanelProject): {
   segments: ToolpathSegment[];
@@ -182,6 +240,26 @@ export function buildToolpaths(project: PanelProject): {
       closed: true,
       passes: 1,
       depth: cm.totalPlungeDepthMm,
+    });
+  }
+
+  // 1c. Mounting hole countersinks (cut with T2 chamfer bit in Operation 02, before holes are drilled through)
+  const mountingHolesForCsk = getMountingHoles(plate);
+  if (plate.mountingCountersink && mountingHolesForCsk.length > 0) {
+    const csk = getCountersinkToolpathMetrics(plate, cam);
+    mountingHolesForCsk.forEach((hole, idx) => {
+      const pts = csk.isDirectPlunge
+        ? [{ x: hole.x, y: hole.y }]
+        : circlePoints(hole.x, hole.y, csk.orbitRadiusMm * 2, 36);
+      segments.push({
+        id: `csk-${idx}`,
+        kind: 'countersink',
+        label: `Countersink ${idx + 1}: ${csk.cs.screwLabel ? csk.cs.screwLabel + ' ' : ''}Ø${csk.cs.diameterMm} mm`,
+        points: pts,
+        closed: pts.length > 2,
+        passes: csk.passes,
+        depth: csk.plungeDepthMm,
+      });
     });
   }
 
@@ -307,13 +385,13 @@ export function buildToolpaths(project: PanelProject): {
     const opFeed =
       seg.kind === 'engrave'
         ? safeRate(cam.engraveFeed, 500)
-        : seg.kind === 'chamfer'
+        : seg.kind === 'chamfer' || seg.kind === 'countersink'
           ? safeRate(cam.chamferFeed, Math.round(cutFeedSafe * 0.9))
           : cutFeedSafe;
     const opPlunge =
       seg.kind === 'engrave'
         ? safeRate(cam.engravePlunge, 200)
-        : seg.kind === 'chamfer'
+        : seg.kind === 'chamfer' || seg.kind === 'countersink'
           ? safeRate(cam.chamferPlunge, Math.round(cutPlungeSafe * 0.85))
           : cutPlungeSafe;
     const segCutDist = len * seg.passes;
@@ -347,15 +425,210 @@ export function buildToolpaths(project: PanelProject): {
   };
 }
 
-/** Check if a cumulative distance along a perimeter falls inside one of 4 holding tabs */
-export function isInTab(dist: number, totalLen: number, tabWidth: number): boolean {
+export type TabSide = 'top' | 'bottom' | 'left' | 'right';
+
+export interface TabRange {
+  side: TabSide;
+  start: number;
+  end: number;
+  center: number;
+  x: number;
+  y: number;
+  /** Physical tab width along the side edge (mm) */
+  physicalWidth: number;
+}
+
+function pointAtArcDist(pts: Polyline, targetDist: number): Point2D {
+  let acc = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (d > 1e-6 && acc + d >= targetDist) {
+      const t = Math.max(0, Math.min(1, (targetDist - acc) / d));
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+    }
+    acc += d;
+  }
+  return pts[0];
+}
+
+/**
+ * Compute 6 holding tabs on a closed rectangular/rounded-rectangular perimeter:
+ * - 2 tabs on each long side, placed near the ends of the straight edge
+ * - 1 tab on each short side, centered on the straight edge
+ *
+ * The lifted tool-center span includes `toolDiameter` so the physical material left
+ * behind equals `physicalTabWidth` regardless of end-mill size.
+ */
+export function getPerimeterTabRanges(
+  pts: Polyline,
+  physicalTabWidth: number,
+  toolDiameter: number
+): TabRange[] {
+  if (pts.length < 4) return [];
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const w = maxX - minX;
+  const h = maxY - minY;
+  if (w < 5 || h < 5) return [];
+
+  const safeWidth = Math.max(1, Number.isFinite(physicalTabWidth) ? physicalTabWidth : 5);
+  const safeDia = Math.max(0, Number.isFinite(toolDiameter) ? toolDiameter : 3.175);
+  const effectiveHalf = (safeWidth + safeDia) / 2;
+  const tol = 0.08;
+
+  const totalLen = polylineLength(pts, true);
+  const sideRuns: Partial<Record<TabSide, { start: number; end: number }>> = {};
+
+  let cum = 0;
+  let curSide: TabSide | null = null;
+  let runStart = 0;
+
+  const commitRun = (side: TabSide | null, s0: number, s1: number) => {
+    if (!side || s1 - s0 < 1) return;
+    const prev = sideRuns[side];
+    if (!prev || s1 - s0 > prev.end - prev.start) {
+      sideRuns[side] = { start: s0, end: s1 };
+    }
+  };
+
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 1) % pts.length];
+    const d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (d < 1e-6) continue;
+
+    let side: TabSide | null = null;
+    if (Math.abs(a.y - minY) <= tol && Math.abs(b.y - minY) <= tol) side = 'top';
+    else if (Math.abs(a.y - maxY) <= tol && Math.abs(b.y - maxY) <= tol) side = 'bottom';
+    else if (Math.abs(a.x - maxX) <= tol && Math.abs(b.x - maxX) <= tol) side = 'right';
+    else if (Math.abs(a.x - minX) <= tol && Math.abs(b.x - minX) <= tol) side = 'left';
+
+    if (side !== curSide) {
+      commitRun(curSide, runStart, cum);
+      curSide = side;
+      runStart = cum;
+    }
+    cum += d;
+  }
+  commitRun(curSide, runStart, cum);
+
+  const horizontalIsLong = w >= h;
+  const tabs: TabRange[] = [];
+  const sideOrder: TabSide[] = ['top', 'right', 'bottom', 'left'];
+
+  for (const side of sideOrder) {
+    const run = sideRuns[side];
+    if (!run) continue;
+    const span = run.end - run.start;
+    if (span < safeWidth) continue;
+
+    const isLong =
+      (side === 'top' || side === 'bottom') ? horizontalIsLong : !horizontalIsLong;
+
+    const centers: number[] = [];
+    if (isLong && span >= effectiveHalf * 4 + 2) {
+      const endInset = Math.min(span * 0.25, Math.max(effectiveHalf + 4, span * 0.12));
+      centers.push(run.start + endInset, run.end - endInset);
+    } else {
+      centers.push((run.start + run.end) / 2);
+    }
+
+    for (const c of centers) {
+      const start = Math.max(0, c - effectiveHalf);
+      const end = Math.min(totalLen, c + effectiveHalf);
+      if (end - start < 0.2) continue;
+      const pt = pointAtArcDist(pts, c);
+      tabs.push({
+        side,
+        start,
+        end,
+        center: c,
+        x: pt.x,
+        y: pt.y,
+        physicalWidth: safeWidth,
+      });
+    }
+  }
+
+  return tabs.sort((a, b) => a.start - b.start);
+}
+
+/** Check if a cumulative distance along a perimeter falls inside any tab range */
+export function isInTab(
+  dist: number,
+  totalLen: number,
+  tabWidth: number,
+  ranges?: TabRange[]
+): boolean {
+  if (ranges && ranges.length > 0) {
+    return ranges.some((r) => dist >= r.start && dist <= r.end);
+  }
   if (totalLen < tabWidth * 8) return false;
   const fractions = [0.125, 0.375, 0.625, 0.875];
   const half = tabWidth / 2;
-  return fractions.some((f) => {
-    const center = f * totalLen;
-    return Math.abs(dist - center) <= half;
-  });
+  return fractions.some((f) => Math.abs(dist - f * totalLen) <= half);
+}
+
+/** Split a straight walk segment at any tab start/end arc-length boundaries */
+export function subdivideSegmentByTabs(
+  a: Point2D,
+  b: Point2D,
+  segStartDist: number,
+  tabRanges: TabRange[]
+): Array<{ a: Point2D; b: Point2D; inTab: boolean; startDist: number; endDist: number }> {
+  const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+  if (segLen < 1e-6) return [];
+  const segEndDist = segStartDist + segLen;
+
+  if (tabRanges.length === 0) {
+    return [{ a, b, inTab: false, startDist: segStartDist, endDist: segEndDist }];
+  }
+
+  const cuts: number[] = [0, 1];
+  for (const r of tabRanges) {
+    if (r.start > segStartDist + 1e-4 && r.start < segEndDist - 1e-4) {
+      cuts.push((r.start - segStartDist) / segLen);
+    }
+    if (r.end > segStartDist + 1e-4 && r.end < segEndDist - 1e-4) {
+      cuts.push((r.end - segStartDist) / segLen);
+    }
+  }
+  cuts.sort((x, y) => x - y);
+
+  const unique: number[] = [];
+  for (const t of cuts) {
+    if (unique.length === 0 || t - unique[unique.length - 1] > 1e-5) {
+      unique.push(t);
+    }
+  }
+
+  const out: Array<{ a: Point2D; b: Point2D; inTab: boolean; startDist: number; endDist: number }> = [];
+  for (let i = 1; i < unique.length; i++) {
+    const t0 = unique[i - 1];
+    const t1 = unique[i];
+    const tMid = (t0 + t1) / 2;
+    const midDist = segStartDist + tMid * segLen;
+    const inTab = tabRanges.some((r) => midDist >= r.start && midDist <= r.end);
+    out.push({
+      a: { x: a.x + (b.x - a.x) * t0, y: a.y + (b.y - a.y) * t0 },
+      b: { x: a.x + (b.x - a.x) * t1, y: a.y + (b.y - a.y) * t1 },
+      inTab,
+      startDist: segStartDist + t0 * segLen,
+      endDist: segStartDist + t1 * segLen,
+    });
+  }
+  return out;
 }
 
 function appendSegmentGcode(
@@ -366,43 +639,61 @@ function appendSegmentGcode(
 ) {
   const isEngrave = seg.kind === 'engrave';
   const isChamfer = seg.kind === 'chamfer';
+  const isCountersink = seg.kind === 'countersink';
+  const isChamferBit = isChamfer || isCountersink;
   const cutFeedSafe = safeRate(cam.cutFeed, 600);
   const cutPlungeSafe = safeRate(cam.cutPlunge, 200);
   const feed = isEngrave
     ? safeRate(cam.engraveFeed, 500)
-    : isChamfer
+    : isChamferBit
       ? safeRate(cam.chamferFeed, Math.round(cutFeedSafe * 0.9))
       : cutFeedSafe;
   const plunge = isEngrave
     ? safeRate(cam.engravePlunge, 200)
-    : isChamfer
+    : isChamferBit
       ? safeRate(cam.chamferPlunge, Math.round(cutPlungeSafe * 0.85))
       : cutPlungeSafe;
   const safeZ = round3(safePositive(cam.safeZ, 5, 1));
   const totalDepth = round3(safePositive(seg.depth, 0.25, 0.05));
-  const stepdown =
-    isEngrave || isChamfer ? totalDepth : safePositive(cam.cutStepdown, 1.0, 0.1);
+  const stepdown = isEngrave || isChamfer
+    ? totalDepth
+    : isCountersink
+      ? Math.min(0.8, Math.max(0.3, safePositive(cam.cutStepdown, 0.8, 0.1)))
+      : safePositive(cam.cutStepdown, 1.0, 0.1);
   const safeTabHeight =
     typeof cam.tabHeight === 'number' && Number.isFinite(cam.tabHeight) && cam.tabHeight >= 0
       ? cam.tabHeight
       : 0.8;
   const safeTabWidth =
     typeof cam.tabWidth === 'number' && Number.isFinite(cam.tabWidth) && cam.tabWidth > 0
-      ? Math.max(0.5, cam.tabWidth)
-      : 3;
-  const tabZ = seg.hasTabs ? -round3(Math.max(0.2, totalDepth - safeTabHeight)) : -totalDepth;
+      ? Math.max(1.0, cam.tabWidth)
+      : 5.0;
+  // Measure tab height UP from the bottom face of the stock (not from spoilboard overcut depth)
+  const plateThickness = safePositive(plate.thickness, totalDepth, 0.2);
+  const tabZ = seg.hasTabs
+    ? -round3(Math.max(0.2, Math.min(totalDepth - 0.1, plateThickness - safeTabHeight)))
+    : -totalDepth;
 
   lines.push(`; ${sanitizeComment(seg.label)}`);
 
   const pts = seg.points;
   if (pts.length === 0) return;
 
-  // Single-point plunge drill (small hole <= tool diameter)
+  // Single-point plunge drill (small hole <= tool diameter, or direct-plunge countersink)
   if (pts.length === 1) {
     const p = toCnc(pts[0], plate, cam);
     lines.push(`G0 Z${safeZ}`);
     lines.push(`G0 X${p.x} Y${p.y}`);
-    lines.push(`G1 Z${-totalDepth} F${plunge}`);
+    if (isCountersink && totalDepth > stepdown) {
+      const peckPasses = Math.max(1, Math.ceil(totalDepth / stepdown));
+      for (let pass = 1; pass <= peckPasses; pass++) {
+        const z = -round3(Math.min(totalDepth, pass * stepdown));
+        lines.push(`G1 Z${z} F${plunge}`);
+        if (pass < peckPasses) lines.push(`G0 Z${round3(Math.min(safeZ, 1.5))}`);
+      }
+    } else {
+      lines.push(`G1 Z${-totalDepth} F${plunge}`);
+    }
     lines.push(`G0 Z${safeZ}`);
     return;
   }
@@ -411,31 +702,43 @@ function appendSegmentGcode(
   lines.push(`G0 Z${safeZ}`);
   lines.push(`G0 X${start.x} Y${start.y}`);
 
-  const totalLen = polylineLength(pts, seg.closed);
+  const tabRanges =
+    seg.hasTabs && cam.useTabs && seg.closed
+      ? getPerimeterTabRanges(pts, safeTabWidth, safePositive(cam.cutToolDiameter, 3.175, 0.1))
+      : [];
+  if (tabRanges.length > 0) {
+    lines.push(`; Holding tabs: ${tabRanges.length} tabs (${safeTabWidth} mm physical width, ${safeTabHeight} mm height, tab Z=${tabZ})`);
+  }
+
   const passCount = Math.max(1, Math.ceil(totalDepth / stepdown));
 
   for (let pass = 1; pass <= passCount; pass++) {
     const targetZ = -round3(Math.min(totalDepth, pass * stepdown));
-    const useTabsThisPass = Boolean(seg.hasTabs && cam.useTabs && targetZ < tabZ);
+    const useTabsThisPass = tabRanges.length > 0 && targetZ < tabZ - 0.005;
+    const startInTab = useTabsThisPass && tabRanges.some((r) => 0 >= r.start && 0 <= r.end);
+    let currentZ = startInTab ? tabZ : targetZ;
 
-    lines.push(`G1 Z${targetZ} F${plunge}`);
+    lines.push(`G1 Z${currentZ} F${plunge}`);
 
     let cumDist = 0;
     let prevPt = pts[0];
-    let currentZ = targetZ;
 
     const walkList = seg.closed ? [...pts.slice(1), pts[0]] : pts.slice(1);
     for (const rawPt of walkList) {
       const segDist = Math.hypot(rawPt.x - prevPt.x, rawPt.y - prevPt.y);
-      const midDist = cumDist + segDist / 2;
-      const desiredZ = useTabsThisPass && isInTab(midDist, totalLen, safeTabWidth) ? tabZ : targetZ;
-      const cp = toCnc(rawPt, plate, cam);
+      const pieces = useTabsThisPass
+        ? subdivideSegmentByTabs(prevPt, rawPt, cumDist, tabRanges)
+        : [{ a: prevPt, b: rawPt, inTab: false, startDist: cumDist, endDist: cumDist + segDist }];
 
-      if (Math.abs(desiredZ - currentZ) > 0.005) {
-        lines.push(`G1 Z${desiredZ} F${plunge}`);
-        currentZ = desiredZ;
+      for (const piece of pieces) {
+        const desiredZ = piece.inTab ? tabZ : targetZ;
+        if (Math.abs(desiredZ - currentZ) > 0.005) {
+          lines.push(`G1 Z${desiredZ} F${plunge}`);
+          currentZ = desiredZ;
+        }
+        const cp = toCnc(piece.b, plate, cam);
+        lines.push(`G1 X${cp.x} Y${cp.y} F${feed}`);
       }
-      lines.push(`G1 X${cp.x} Y${cp.y} F${feed}`);
       cumDist += segDist;
       prevPt = rawPt;
     }
@@ -458,8 +761,10 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
   const { plate, cam } = project;
   const { segments } = buildToolpaths(project);
   const engraveSegs = segments.filter((s) => s.kind === 'engrave');
-  const chamferSegs = segments.filter((s) => s.kind === 'chamfer');
-  const cutSegs = segments.filter((s) => s.kind !== 'engrave' && s.kind !== 'chamfer');
+  const chamferSegs = segments.filter((s) => s.kind === 'chamfer' || s.kind === 'countersink');
+  const cutSegs = segments.filter(
+    (s) => s.kind !== 'engrave' && s.kind !== 'chamfer' && s.kind !== 'countersink'
+  );
 
   const stock = getStockPlacement(plate, cam);
   const safeZ = round3(safePositive(cam.safeZ, 5, 1));
@@ -505,7 +810,8 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
   let prevEmitted = false;
   let opNum = 1;
   const chamferToolNum = 2;
-  const cutToolNum = cam.chamferEnabled ? 3 : 2;
+  const hasOp2 = hasChamferOperation(plate, cam);
+  const cutToolNum = hasOp2 ? 3 : 2;
 
   if (emitEngrave) {
     lines.push(`; === OPERATION ${opNum}: ENGRAVING ===`);
@@ -522,6 +828,14 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
 
   if (emitChamfer) {
     const cm = getChamferMetrics(plate, cam);
+    const hasBevel = chamferSegs.some((s) => s.kind === 'chamfer');
+    const cskSegCount = chamferSegs.filter((s) => s.kind === 'countersink').length;
+    const op2Title =
+      hasBevel && cskSegCount > 0
+        ? 'CHAMFER & COUNTERSINKS'
+        : hasBevel
+          ? 'OUTER PERIMETER CHAMFER'
+          : 'MOUNTING COUNTERSINKS';
     if (prevEmitted) {
       lines.push(`; === TOOL CHANGE FOR MAKERA Z1 ===`);
       lines.push(`M5 ; Ensure spindle is stopped`);
@@ -531,9 +845,27 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
       lines.push(`M600 ; Pause for manual tool change - press Resume after swapping bit`);
       lines.push(``);
     }
-    lines.push(`; === OPERATION ${opNum}: OUTER PERIMETER CHAMFER ===`);
+    lines.push(`; === OPERATION ${opNum}: ${op2Title} ===`);
     lines.push(`; Tool: T${chamferToolNum} - ${cm.toolDia} mm ${cm.angle} deg chamfer bit`);
-    lines.push(`; Bevel: ${cm.bevelAngleDeg} deg | Depth: ${cm.depth} mm | Top width: ${cm.bevelWidthMm} mm | Tool Z: -${cm.totalPlungeDepthMm} mm`);
+    if (hasBevel) {
+      lines.push(`; Bevel: ${cm.bevelAngleDeg} deg | Depth: ${cm.depth} mm | Top width: ${cm.bevelWidthMm} mm | Tool Z: -${cm.totalPlungeDepthMm} mm`);
+    }
+    if (cskSegCount > 0) {
+      const csk = getCountersinkToolpathMetrics(plate, cam);
+      lines.push(
+        `; Countersinks (${cskSegCount}): ${csk.cs.screwLabel ? csk.cs.screwLabel + ' ' : ''}${csk.cs.angleDeg} deg | Major Dia ${csk.cs.diameterMm} mm | ${csk.isDirectPlunge ? 'Direct plunge' : `Orbit R${csk.orbitRadiusMm} mm`} | Z -${csk.plungeDepthMm} mm (${csk.passes} pass${csk.passes > 1 ? 'es' : ''})`
+      );
+      if (csk.angleMismatch) {
+        lines.push(
+          `; Note: Selected screw uses ${csk.cs.angleDeg} deg countersink; chamfer bit is set to ${cm.angle} deg`
+        );
+      }
+      if (csk.cappedByPlate) {
+        lines.push(
+          `; Note: Countersink depth capped at -${csk.plungeDepthMm} mm to leave 0.2 mm bottom margin in ${plate.thickness} mm plate`
+        );
+      }
+    }
     lines.push(`M6 T${chamferToolNum}`);
     lines.push(`M3 S${safeRate(cam.chamferRpm ?? cam.cutRpm, 10000, 1000)}`);
     lines.push(`G4 P1.5`);

@@ -122,7 +122,7 @@ const CHAPTERS: TutorialChapter[] = [
     shortTitle: 'Toolpaths & G54',
     durationSec: 8,
     narration:
-      'Open Toolpaths to review Op 1 engraving and Op 2 cutouts. Confirm your stock blank size, offset, and G54 Work Zero origin. Enable 4 holding tabs for perimeter cuts and press Play to simulate spindle motion inside the 200 by 200 millimeter Makera Z1 bed.',
+      'Open Toolpaths to review Op 1 engraving and Op 2 cutouts. Confirm your stock blank size, offset, and G54 Work Zero origin. Enable 6 holding tabs for perimeter cuts and press Play to simulate spindle motion inside the 200 by 200 millimeter Makera Z1 bed.',
     callout: 'Work zero is always referenced to the stock blank, not the finished panel.',
     jumpLabel: 'Open Toolpaths',
     jumpTarget: 'toolpaths',

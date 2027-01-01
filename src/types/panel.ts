@@ -245,7 +245,7 @@ export interface Point2D {
 
 export type Polyline = Point2D[];
 
-export type ToolpathOpKind = 'engrave' | 'cutout' | 'mounting' | 'chamfer' | 'perimeter';
+export type ToolpathOpKind = 'engrave' | 'cutout' | 'mounting' | 'chamfer' | 'countersink' | 'perimeter';
 
 export interface ToolpathSegment {
   id: string;

@@ -15,7 +15,7 @@ import {
   getStockPlacement,
   toDisplayUnit,
 } from '../lib/geometry';
-import { getChamferMetrics } from '../lib/camEngine';
+import { getChamferMetrics, hasChamferOperation, hasCountersinkToolpath } from '../lib/camEngine';
 import { ENGRAVING_FONTS } from '../lib/vectorFont';
 import {
   CamSettings,
@@ -58,14 +58,32 @@ export function RightInspector({
   onApplyLabelToAll,
 }: RightInspectorProps) {
   const unitSuffix = unit === 'in' ? 'in' : 'mm';
+  const rateSuffix = unit === 'in' ? 'ipm' : 'mm/min';
   const step = unit === 'in' ? 0.05 : 0.5;
   const fineStep = unit === 'in' ? 0.01 : 0.1;
+  const toolStep = unit === 'in' ? 0.005 : 0.1;
+  const depthStep = unit === 'in' ? 0.002 : 0.05;
+  const feedStep = unit === 'in' ? 1 : 25;
+  const plungeStep = unit === 'in' ? 0.5 : 20;
 
   const numVal = (mm: number) => Number(toDisplayUnit(mm, unit).toFixed(unit === 'in' ? 3 : 2));
+  const fineVal = (mm: number) => Number(toDisplayUnit(mm, unit).toFixed(unit === 'in' ? 4 : 2));
+  const rateVal = (mmPerMin: number) =>
+    unit === 'in' ? Number((mmPerMin / 25.4).toFixed(1)) : Math.round(mmPerMin);
   const minDisp = (mm: number) =>
     unit === 'in' ? Math.ceil((mm / 25.4) * 1000) / 1000 : Number(mm.toFixed(2));
   const maxDisp = (mm: number) =>
     unit === 'in' ? Math.floor((mm / 25.4) * 1000) / 1000 : Number(mm.toFixed(2));
+  const minFineDisp = (mm: number) =>
+    unit === 'in' ? Math.ceil((mm / 25.4) * 10000) / 10000 : Number(mm.toFixed(2));
+  const maxFineDisp = (mm: number) =>
+    unit === 'in' ? Math.floor((mm / 25.4) * 10000) / 10000 : Number(mm.toFixed(2));
+  const minRateDisp = (mmPerMin: number) =>
+    unit === 'in' ? Math.ceil((mmPerMin / 25.4) * 10) / 10 : Math.round(mmPerMin);
+  const maxRateDisp = (mmPerMin: number) =>
+    unit === 'in' ? Math.floor((mmPerMin / 25.4) * 10) / 10 : Math.round(mmPerMin);
+  const fmtDim = (mm: number, digitsMm = 2) =>
+    unit === 'in' ? `${(mm / 25.4).toFixed(3)} in` : `${mm.toFixed(digitsMm)} mm`;
 
   if (selectedSwitch) {
     const matchingPresets = SWITCH_PRESETS.filter((p) => p.shape === selectedSwitch.shape);
@@ -331,7 +349,11 @@ export function RightInspector({
                       <div>
                         <label
                           className="block text-[11px] text-slate-600 mb-1"
-                          title="Mounting hole diameter (default 10 mm / 3/8-24 marine breaker bushing)"
+                          title={
+                            unit === 'in'
+                              ? `Mounting hole diameter (default ${fmtDim(DEFAULT_BREAKER_HOLE_DIAMETER, 1)} / 3/8-24 marine breaker bushing)`
+                              : 'Mounting hole diameter (default 10 mm / 3/8-24 marine breaker bushing)'
+                          }
                         >
                           Breaker Ø ({unitSuffix})
                         </label>
@@ -593,6 +615,14 @@ export function RightInspector({
   const commitCamNum = (key: keyof CamSettings, val: number, min: number, max: number) => {
     onUpdateCam({ [key]: Math.max(min, Math.min(max, val)) } as Partial<CamSettings>);
   };
+  const commitCamDim = (key: keyof CamSettings, displayVal: number, minMm: number, maxMm: number) => {
+    const mm = Math.max(minMm, Math.min(maxMm, fromDisplayUnit(displayVal, unit)));
+    onUpdateCam({ [key]: Number(mm.toFixed(4)) } as Partial<CamSettings>);
+  };
+  const commitCamRate = (key: keyof CamSettings, displayVal: number, minMm: number, maxMm: number) => {
+    const mmPerMin = Math.max(minMm, Math.min(maxMm, fromDisplayUnit(displayVal, unit)));
+    onUpdateCam({ [key]: Math.round(mmPerMin) } as Partial<CamSettings>);
+  };
   const commitStockDim = (key: 'stockWidth' | 'stockHeight', displayVal: number) => {
     const mm = Math.max(10, Math.min(400, fromDisplayUnit(displayVal, unit)));
     if (stock.centered) {
@@ -691,7 +721,9 @@ export function RightInspector({
         <div>
           <div className="text-[11px] text-slate-500">Toolpath Length</div>
           <div className="text-sm font-mono tabular-nums text-slate-900">
-            {Math.round(stats.totalCutDistanceMm)} mm
+            {unit === 'in'
+              ? `${(stats.totalCutDistanceMm / 25.4).toFixed(1)} in`
+              : `${Math.round(stats.totalCutDistanceMm)} mm`}
           </div>
         </div>
       </section>
@@ -699,10 +731,10 @@ export function RightInspector({
       {(stats.overlappingCount > 0 || stats.outOfBoundsCount > 0) && (
         <section className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 text-[11px] text-amber-900">
           {stats.outOfBoundsCount > 0 && (
-            <div>{stats.outOfBoundsCount} cutout(s) too close to plate edge (&lt; 3 mm).</div>
+            <div>{stats.outOfBoundsCount} cutout(s) too close to plate edge (&lt; {fmtDim(3, 0)}).</div>
           )}
           {stats.overlappingCount > 0 && (
-            <div>{stats.overlappingCount} cutout(s) overlap or have &lt; 2 mm web between them.</div>
+            <div>{stats.overlappingCount} cutout(s) overlap or have &lt; {fmtDim(2, 0)} web between them.</div>
           )}
         </section>
       )}
@@ -712,38 +744,41 @@ export function RightInspector({
         <h3 className="text-xs font-semibold text-slate-900">Engraving Pass (Op 1)</h3>
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-[11px] text-slate-600 mb-1">Bit Tip Ø (mm)</label>
+            <label className="block text-[11px] text-slate-600 mb-1">Bit Tip Ø ({unitSuffix})</label>
             <NumericInput
-              step={0.1}
-              min={0.1}
-              max={3.0}
-              value={cam.engraveToolDiameter}
-              ariaLabel="Engraving bit tip diameter"
-              onCommit={(v) => commitCamNum('engraveToolDiameter', v, 0.1, 3.0)}
+              step={toolStep}
+              min={minFineDisp(0.1)}
+              max={maxFineDisp(3.0)}
+              value={fineVal(cam.engraveToolDiameter)}
+              resetKey={unit}
+              ariaLabel={`Engraving bit tip diameter (${unitSuffix})`}
+              onCommit={(v) => commitCamDim('engraveToolDiameter', v, 0.1, 3.0)}
               className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-600 mb-1">Depth (mm)</label>
+            <label className="block text-[11px] text-slate-600 mb-1">Depth ({unitSuffix})</label>
             <NumericInput
-              step={0.05}
-              min={0.05}
-              max={2.0}
-              value={cam.engraveDepth}
-              ariaLabel="Engraving depth"
-              onCommit={(v) => commitCamNum('engraveDepth', v, 0.05, 2.0)}
+              step={depthStep}
+              min={minFineDisp(0.05)}
+              max={maxFineDisp(2.0)}
+              value={fineVal(cam.engraveDepth)}
+              resetKey={unit}
+              ariaLabel={`Engraving depth (${unitSuffix})`}
+              onCommit={(v) => commitCamDim('engraveDepth', v, 0.05, 2.0)}
               className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-600 mb-1">Feed (mm/min)</label>
+            <label className="block text-[11px] text-slate-600 mb-1">Feed ({rateSuffix})</label>
             <NumericInput
-              step={25}
-              min={50}
-              max={2000}
-              value={cam.engraveFeed}
-              ariaLabel="Engraving feed rate"
-              onCommit={(v) => commitCamNum('engraveFeed', v, 50, 2000)}
+              step={feedStep}
+              min={minRateDisp(50)}
+              max={maxRateDisp(2000)}
+              value={rateVal(cam.engraveFeed)}
+              resetKey={unit}
+              ariaLabel={`Engraving feed rate (${rateSuffix})`}
+              onCommit={(v) => commitCamRate('engraveFeed', v, 50, 2000)}
               className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
             />
           </div>
@@ -760,14 +795,15 @@ export function RightInspector({
             />
           </div>
           <div className="col-span-2">
-            <label className="block text-[11px] text-slate-600 mb-1">Plunge (mm/min)</label>
+            <label className="block text-[11px] text-slate-600 mb-1">Plunge ({rateSuffix})</label>
             <NumericInput
-              step={20}
-              min={30}
-              max={1000}
-              value={cam.engravePlunge}
-              ariaLabel="Engraving plunge rate"
-              onCommit={(v) => commitCamNum('engravePlunge', v, 30, 1000)}
+              step={plungeStep}
+              min={minRateDisp(30)}
+              max={maxRateDisp(1000)}
+              value={rateVal(cam.engravePlunge)}
+              resetKey={unit}
+              ariaLabel={`Engraving plunge rate (${rateSuffix})`}
+              onCommit={(v) => commitCamRate('engravePlunge', v, 30, 1000)}
               className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
             />
           </div>
@@ -778,16 +814,20 @@ export function RightInspector({
       <section className="p-4 border-b border-slate-200 space-y-2.5">
         {(() => {
           const chamferOn = Boolean(cam.chamferEnabled);
+          const hasCskOp = hasCountersinkToolpath(plate);
+          const hasOp2 = hasChamferOperation(plate, cam);
           const cm = getChamferMetrics(plate, cam);
           return (
             <>
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-semibold text-slate-900">
-                    {chamferOn ? 'Beveled Edge (Op 2)' : 'Beveled Edge (Chamfer)'}
+                    {hasOp2 ? 'Beveled Edge (Op 2)' : 'Beveled Edge (Chamfer)'}
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Outer perimeter chamfering bit
+                    {hasCskOp
+                      ? 'Perimeter bevel & countersinks (T2 bit)'
+                      : 'Outer perimeter chamfering bit'}
                   </p>
                 </div>
                 <button
@@ -825,26 +865,28 @@ export function RightInspector({
                 <div className="space-y-2.5 pt-0.5">
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-[11px] text-slate-600 mb-1">Bit Ø (mm)</label>
+                      <label className="block text-[11px] text-slate-600 mb-1">Bit Ø ({unitSuffix})</label>
                       <NumericInput
-                        step={0.5}
-                        min={1.5}
-                        max={12.7}
-                        value={cam.chamferToolDiameter ?? 6.35}
-                        ariaLabel="Chamfer bit diameter"
-                        onCommit={(v) => commitCamNum('chamferToolDiameter', v, 1.5, 12.7)}
+                        step={unit === 'in' ? 0.025 : 0.5}
+                        min={minFineDisp(1.5)}
+                        max={maxFineDisp(12.7)}
+                        value={fineVal(cam.chamferToolDiameter ?? 6.35)}
+                        resetKey={unit}
+                        ariaLabel={`Chamfer bit diameter (${unitSuffix})`}
+                        onCommit={(v) => commitCamDim('chamferToolDiameter', v, 1.5, 12.7)}
                         className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-slate-600 mb-1">Tip Ø (mm)</label>
+                      <label className="block text-[11px] text-slate-600 mb-1">Tip Ø ({unitSuffix})</label>
                       <NumericInput
-                        step={0.1}
+                        step={toolStep}
                         min={0}
-                        max={3.0}
-                        value={cam.chamferTipDiameter ?? 0.5}
-                        ariaLabel="Chamfer bit tip diameter"
-                        onCommit={(v) => commitCamNum('chamferTipDiameter', v, 0, 3.0)}
+                        max={maxFineDisp(3.0)}
+                        value={fineVal(cam.chamferTipDiameter ?? 0.5)}
+                        resetKey={unit}
+                        ariaLabel={`Chamfer bit tip diameter (${unitSuffix})`}
+                        onCommit={(v) => commitCamDim('chamferTipDiameter', v, 0, 3.0)}
                         className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
                       />
                     </div>
@@ -861,15 +903,16 @@ export function RightInspector({
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-slate-600 mb-1">Depth (mm)</label>
+                      <label className="block text-[11px] text-slate-600 mb-1">Depth ({unitSuffix})</label>
                       <NumericInput
-                        step={0.1}
-                        min={0.1}
-                        max={Math.max(0.2, Number((plate.thickness - 0.1).toFixed(2)))}
-                        value={cam.chamferDepth ?? 0.8}
-                        ariaLabel="Chamfer bevel depth"
+                        step={fineStep}
+                        min={minFineDisp(0.1)}
+                        max={maxFineDisp(Math.max(0.2, Number((plate.thickness - 0.1).toFixed(2))))}
+                        value={fineVal(cam.chamferDepth ?? 0.8)}
+                        resetKey={unit}
+                        ariaLabel={`Chamfer bevel depth (${unitSuffix})`}
                         onCommit={(v) =>
-                          commitCamNum(
+                          commitCamDim(
                             'chamferDepth',
                             v,
                             0.1,
@@ -880,14 +923,15 @@ export function RightInspector({
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] text-slate-600 mb-1">Feed (mm/min)</label>
+                      <label className="block text-[11px] text-slate-600 mb-1">Feed ({rateSuffix})</label>
                       <NumericInput
-                        step={25}
-                        min={50}
-                        max={2000}
-                        value={cam.chamferFeed ?? Math.round(cam.cutFeed * 0.9)}
-                        ariaLabel="Chamfer feed rate"
-                        onCommit={(v) => commitCamNum('chamferFeed', v, 50, 2000)}
+                        step={feedStep}
+                        min={minRateDisp(50)}
+                        max={maxRateDisp(2000)}
+                        value={rateVal(cam.chamferFeed ?? Math.round(cam.cutFeed * 0.9))}
+                        resetKey={unit}
+                        ariaLabel={`Chamfer feed rate (${rateSuffix})`}
+                        onCommit={(v) => commitCamRate('chamferFeed', v, 50, 2000)}
                         className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
                       />
                     </div>
@@ -904,26 +948,27 @@ export function RightInspector({
                       />
                     </div>
                     <div className="col-span-2">
-                      <label className="block text-[11px] text-slate-600 mb-1">Plunge (mm/min)</label>
+                      <label className="block text-[11px] text-slate-600 mb-1">Plunge ({rateSuffix})</label>
                       <NumericInput
-                        step={20}
-                        min={30}
-                        max={1000}
-                        value={cam.chamferPlunge ?? Math.round(cam.cutPlunge * 0.85)}
-                        ariaLabel="Chamfer plunge rate"
-                        onCommit={(v) => commitCamNum('chamferPlunge', v, 30, 1000)}
+                        step={plungeStep}
+                        min={minRateDisp(30)}
+                        max={maxRateDisp(1000)}
+                        value={rateVal(cam.chamferPlunge ?? Math.round(cam.cutPlunge * 0.85))}
+                        resetKey={unit}
+                        ariaLabel={`Chamfer plunge rate (${rateSuffix})`}
+                        onCommit={(v) => commitCamRate('chamferPlunge', v, 30, 1000)}
                         className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
                       />
                     </div>
                   </div>
                   <div className="text-[10px] text-slate-500 font-mono leading-relaxed">
-                    {cm.bevelAngleDeg.toFixed(0)}° bevel · {cm.bevelWidthMm.toFixed(2)} mm top width · Z −{cm.totalPlungeDepthMm.toFixed(2)} mm
+                    {cm.bevelAngleDeg.toFixed(0)}° bevel · {fmtDim(cm.bevelWidthMm)} top width · Z −{fmtDim(cm.totalPlungeDepthMm)}
                   </div>
                   {(cm.exceedsFlute || cm.exceedsThickness) && (
                     <div className="p-2 rounded border border-amber-200 bg-amber-50 text-[10px] text-amber-900 leading-snug">
                       {cm.exceedsThickness
                         ? 'Bevel depth meets or exceeds plate thickness.'
-                        : `Depth exceeds ${cm.toolDia} mm bit cutting flute (max ${cm.maxFluteDepthMm.toFixed(2)} mm).`}
+                        : `Depth exceeds ${fmtDim(cm.toolDia)} bit cutting flute (max ${fmtDim(cm.maxFluteDepthMm)}).`}
                     </div>
                   )}
                 </div>
@@ -936,42 +981,45 @@ export function RightInspector({
       {/* Cutout End Mill Settings */}
       <section className="p-4 border-b border-slate-200 space-y-2.5">
         <h3 className="text-xs font-semibold text-slate-900">
-          Cutouts &amp; Profile ({cam.chamferEnabled ? 'Op 3' : 'Op 2'})
+          Cutouts &amp; Profile ({hasChamferOperation(plate, cam) ? 'Op 3' : 'Op 2'})
         </h3>
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="block text-[11px] text-slate-600 mb-1">End Mill Ø (mm)</label>
+            <label className="block text-[11px] text-slate-600 mb-1">End Mill Ø ({unitSuffix})</label>
             <NumericInput
-              step={0.1}
-              min={0.8}
-              max={6.35}
-              value={cam.cutToolDiameter}
-              ariaLabel="End mill diameter"
-              onCommit={(v) => commitCamNum('cutToolDiameter', v, 0.8, 6.35)}
+              step={toolStep}
+              min={minFineDisp(0.8)}
+              max={maxFineDisp(6.35)}
+              value={fineVal(cam.cutToolDiameter)}
+              resetKey={unit}
+              ariaLabel={`End mill diameter (${unitSuffix})`}
+              onCommit={(v) => commitCamDim('cutToolDiameter', v, 0.8, 6.35)}
               className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-600 mb-1">Stepdown (mm)</label>
+            <label className="block text-[11px] text-slate-600 mb-1">Stepdown ({unitSuffix})</label>
             <NumericInput
-              step={0.1}
-              min={0.1}
-              max={5.0}
-              value={cam.cutStepdown}
-              ariaLabel="Stepdown depth"
-              onCommit={(v) => commitCamNum('cutStepdown', v, 0.1, 5.0)}
+              step={fineStep}
+              min={minFineDisp(0.1)}
+              max={maxFineDisp(5.0)}
+              value={fineVal(cam.cutStepdown)}
+              resetKey={unit}
+              ariaLabel={`Stepdown depth (${unitSuffix})`}
+              onCommit={(v) => commitCamDim('cutStepdown', v, 0.1, 5.0)}
               className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-600 mb-1">Feed (mm/min)</label>
+            <label className="block text-[11px] text-slate-600 mb-1">Feed ({rateSuffix})</label>
             <NumericInput
-              step={25}
-              min={50}
-              max={2000}
-              value={cam.cutFeed}
-              ariaLabel="Cutout feed rate"
-              onCommit={(v) => commitCamNum('cutFeed', v, 50, 2000)}
+              step={feedStep}
+              min={minRateDisp(50)}
+              max={maxRateDisp(2000)}
+              value={rateVal(cam.cutFeed)}
+              resetKey={unit}
+              ariaLabel={`Cutout feed rate (${rateSuffix})`}
+              onCommit={(v) => commitCamRate('cutFeed', v, 50, 2000)}
               className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
             />
           </div>
@@ -988,14 +1036,15 @@ export function RightInspector({
             />
           </div>
           <div className="col-span-2">
-            <label className="block text-[11px] text-slate-600 mb-1">Plunge (mm/min)</label>
+            <label className="block text-[11px] text-slate-600 mb-1">Plunge ({rateSuffix})</label>
             <NumericInput
-              step={20}
-              min={30}
-              max={1000}
-              value={cam.cutPlunge}
-              ariaLabel="Cutout plunge rate"
-              onCommit={(v) => commitCamNum('cutPlunge', v, 30, 1000)}
+              step={plungeStep}
+              min={minRateDisp(30)}
+              max={maxRateDisp(1000)}
+              value={rateVal(cam.cutPlunge)}
+              resetKey={unit}
+              ariaLabel={`Cutout plunge rate (${rateSuffix})`}
+              onCommit={(v) => commitCamRate('cutPlunge', v, 30, 1000)}
               className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
             />
           </div>
@@ -1003,14 +1052,60 @@ export function RightInspector({
 
         <div className="space-y-2 pt-1">
           <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
-            <span>4 Holding tabs on perimeter</span>
+            <span>6 Holding tabs on perimeter</span>
             <input
               type="checkbox"
               checked={cam.useTabs}
-              onChange={(e) => onUpdateCam({ useTabs: e.target.checked })}
+              onChange={(e) =>
+                onUpdateCam({
+                  useTabs: e.target.checked,
+                  ...(e.target.checked && !Number.isFinite(cam.tabWidth) ? { tabWidth: 5.0 } : {}),
+                  ...(e.target.checked && !Number.isFinite(cam.tabHeight) ? { tabHeight: 0.8 } : {}),
+                })
+              }
               className="accent-sky-700 w-3.5 h-3.5"
             />
           </label>
+          {cam.useTabs && (() => {
+            const maxTabHeightMm = Math.max(0.4, Math.round((plate.thickness - 0.2) * 100) / 100);
+            const curTabWidthMm = Number.isFinite(cam.tabWidth) && cam.tabWidth > 0 ? cam.tabWidth : 5.0;
+            const curTabHeightMm = Number.isFinite(cam.tabHeight) && cam.tabHeight > 0 ? cam.tabHeight : 0.8;
+            return (
+              <div className="grid grid-cols-2 gap-2 pl-2 border-l-2 border-amber-200 pb-0.5">
+                <div>
+                  <label className="block text-[11px] text-slate-600 mb-1">Tab Width ({unitSuffix})</label>
+                  <NumericInput
+                    step={unit === 'in' ? 0.02 : 0.5}
+                    min={minDisp(1.0)}
+                    max={maxDisp(25.0)}
+                    value={numVal(curTabWidthMm)}
+                    resetKey={unit}
+                    ariaLabel={`Holding tab width (${unitSuffix})`}
+                    onCommit={(v) => commitCamDim('tabWidth', v, 1.0, 25.0)}
+                    className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-600 mb-1">Tab Height ({unitSuffix})</label>
+                  <NumericInput
+                    step={fineStep}
+                    min={minFineDisp(0.2)}
+                    max={maxFineDisp(maxTabHeightMm)}
+                    value={fineVal(curTabHeightMm)}
+                    resetKey={unit}
+                    ariaLabel={`Holding tab height (${unitSuffix})`}
+                    onCommit={(v) => commitCamDim('tabHeight', v, 0.2, maxTabHeightMm)}
+                    className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                  />
+                </div>
+                {curTabHeightMm >= plate.thickness && (
+                  <div className="col-span-2 text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 leading-snug">
+                    Tab height meets or exceeds plate thickness ({fmtDim(plate.thickness)}); G-code caps lift to stay inside stock.
+                  </div>
+                )}
+              </div>
+            );
+          })()}
           <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
             <span>Cut mounting screw holes</span>
             <input
@@ -1147,7 +1242,9 @@ export function RightInspector({
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-semibold text-slate-900">Z1 Bed Placement &amp; Anchor</h3>
           <span className="text-[10px] font-mono text-slate-500">
-            {MAKERA_Z1_SPECS.workX}×{MAKERA_Z1_SPECS.workY}
+            {unit === 'in'
+              ? `${(MAKERA_Z1_SPECS.workX / 25.4).toFixed(2)}×${(MAKERA_Z1_SPECS.workY / 25.4).toFixed(2)} in`
+              : `${MAKERA_Z1_SPECS.workX}×${MAKERA_Z1_SPECS.workY} mm`}
           </span>
         </div>
 
@@ -1244,8 +1341,8 @@ export function RightInspector({
         {!stock.fitsZ1 && (
           <div className="p-2 rounded border border-amber-200 bg-amber-50 text-[11px] text-amber-900 leading-snug">
             {stock.bedPlacement === 'anchor'
-              ? 'Stock extends past the Makera Z1 200 × 200 mm bed at this anchor position. Adjust anchor X/Y or stock size.'
-              : 'Stock exceeds the Makera Z1 200 × 200 mm bed travel.'}
+              ? `Stock extends past the Makera Z1 ${unit === 'in' ? `${(MAKERA_Z1_SPECS.workX / 25.4).toFixed(2)} × ${(MAKERA_Z1_SPECS.workY / 25.4).toFixed(2)} in` : `${MAKERA_Z1_SPECS.workX} × ${MAKERA_Z1_SPECS.workY} mm`} bed at this anchor position. Adjust anchor X/Y or stock size.`
+              : `Stock exceeds the Makera Z1 ${unit === 'in' ? `${(MAKERA_Z1_SPECS.workX / 25.4).toFixed(2)} × ${(MAKERA_Z1_SPECS.workY / 25.4).toFixed(2)} in` : `${MAKERA_Z1_SPECS.workX} × ${MAKERA_Z1_SPECS.workY} mm`} bed travel.`}
           </div>
         )}
       </section>
@@ -1275,7 +1372,9 @@ export function RightInspector({
           ))}
         </div>
         <p className="text-[11px] text-slate-500 leading-relaxed">
-          Work zero is always relative to the stock blank. In Anchor mode, Stock X0,Y0 locks onto the Z1 Bed Anchor point. Bed travel: {MAKERA_Z1_SPECS.workX} × {MAKERA_Z1_SPECS.workY} × {MAKERA_Z1_SPECS.workZ} mm. Max {MAKERA_Z1_SPECS.maxRpm.toLocaleString()} RPM ({MAKERA_Z1_SPECS.spindleWatts}W).
+          Work zero is always relative to the stock blank. In Anchor mode, Stock X0,Y0 locks onto the Z1 Bed Anchor point. Bed travel: {unit === 'in'
+            ? `${(MAKERA_Z1_SPECS.workX / 25.4).toFixed(2)} × ${(MAKERA_Z1_SPECS.workY / 25.4).toFixed(2)} × ${(MAKERA_Z1_SPECS.workZ / 25.4).toFixed(2)} in`
+            : `${MAKERA_Z1_SPECS.workX} × ${MAKERA_Z1_SPECS.workY} × ${MAKERA_Z1_SPECS.workZ} mm`}. Max {MAKERA_Z1_SPECS.maxRpm.toLocaleString()} RPM ({MAKERA_Z1_SPECS.spindleWatts}W).
         </p>
       </section>
     </aside>

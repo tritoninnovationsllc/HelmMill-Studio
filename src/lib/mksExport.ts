@@ -8,7 +8,12 @@ import {
   SwitchElement,
   ToolpathSegment,
 } from '../types/panel';
-import { buildToolpaths, getAllEngravingPolylines, isInTab } from './camEngine';
+import {
+  buildToolpaths,
+  getAllEngravingPolylines,
+  getPerimeterTabRanges,
+  subdivideSegmentByTabs,
+} from './camEngine';
 import {
   circlePoints,
   getBreakerHole,
@@ -471,7 +476,18 @@ function build3dToolpathLines(
     const plunge = Number.isFinite(rawPlunge) && rawPlunge > 0 ? Math.max(30, rawPlunge) : 200;
     const totalDepth = round3(Math.max(0.05, Number.isFinite(seg.depth) ? seg.depth : 0.25));
     const stepdown = isEngrave ? totalDepth : Math.max(0.1, Number.isFinite(cam.cutStepdown) ? cam.cutStepdown : 1.0);
-    const tabZ = seg.hasTabs ? -round3(Math.max(0.2, totalDepth - cam.tabHeight)) : -totalDepth;
+    const safeTabHeight =
+      typeof cam.tabHeight === 'number' && Number.isFinite(cam.tabHeight) && cam.tabHeight >= 0
+        ? cam.tabHeight
+        : 0.8;
+    const safeTabWidth =
+      typeof cam.tabWidth === 'number' && Number.isFinite(cam.tabWidth) && cam.tabWidth > 0
+        ? Math.max(1.0, cam.tabWidth)
+        : 5.0;
+    const plateThickness = Math.max(0.2, Number.isFinite(plate.thickness) ? plate.thickness : totalDepth);
+    const tabZ = seg.hasTabs
+      ? -round3(Math.max(0.2, Math.min(totalDepth - 0.1, plateThickness - safeTabHeight)))
+      : -totalDepth;
 
     const toMks = (p: { x: number; y: number }) => ({
       x: round3(stock.offsetX + p.x),
@@ -489,31 +505,42 @@ function build3dToolpathLines(
       continue;
     }
 
-    const totalLen = polylineLength(seg.points, seg.closed);
+    const tabRanges =
+      seg.hasTabs && cam.useTabs && seg.closed
+        ? getPerimeterTabRanges(
+            seg.points,
+            safeTabWidth,
+            Math.max(0.1, Number.isFinite(cam.cutToolDiameter) ? cam.cutToolDiameter : 3.175)
+          )
+        : [];
     const passCount = Math.max(1, Math.ceil(totalDepth / stepdown));
 
     for (let pass = 1; pass <= passCount; pass++) {
       const targetZ = -round3(Math.min(totalDepth, pass * stepdown));
-      const useTabsThisPass = Boolean(seg.hasTabs && cam.useTabs && targetZ < tabZ);
-      pushCut(start.x, start.y, targetZ, plunge);
+      const useTabsThisPass = tabRanges.length > 0 && targetZ < tabZ - 0.005;
+      const startInTab = useTabsThisPass && tabRanges.some((r) => 0 >= r.start && 0 <= r.end);
+      let currentZ = startInTab ? tabZ : targetZ;
+      pushCut(start.x, start.y, currentZ, plunge);
 
       let cumDist = 0;
       let prevRaw = seg.points[0];
-      let currentZ = targetZ;
 
       const walkList = seg.closed ? [...seg.points.slice(1), seg.points[0]] : seg.points.slice(1);
       for (const rawPt of walkList) {
         const segDist = Math.hypot(rawPt.x - prevRaw.x, rawPt.y - prevRaw.y);
-        const midDist = cumDist + segDist / 2;
-        const desiredZ =
-          useTabsThisPass && isInTab(midDist, totalLen, cam.tabWidth) ? tabZ : targetZ;
-        const mp = toMks(rawPt);
+        const pieces = useTabsThisPass
+          ? subdivideSegmentByTabs(prevRaw, rawPt, cumDist, tabRanges)
+          : [{ a: prevRaw, b: rawPt, inTab: false, startDist: cumDist, endDist: cumDist + segDist }];
 
-        if (Math.abs(desiredZ - currentZ) > 0.005) {
-          pushCut(curX, curY, desiredZ, plunge);
-          currentZ = desiredZ;
+        for (const piece of pieces) {
+          const desiredZ = piece.inTab ? tabZ : targetZ;
+          if (Math.abs(desiredZ - currentZ) > 0.005) {
+            pushCut(curX, curY, desiredZ, plunge);
+            currentZ = desiredZ;
+          }
+          const mp = toMks(piece.b);
+          pushCut(mp.x, mp.y, currentZ, feed);
         }
-        pushCut(mp.x, mp.y, currentZ, feed);
         cumDist += segDist;
         prevRaw = rawPt;
       }

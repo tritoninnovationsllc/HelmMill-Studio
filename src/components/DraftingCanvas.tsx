@@ -31,7 +31,14 @@ import {
   round3,
   roundedRectPoints,
 } from '../lib/geometry';
-import { getChamferMetrics, isInTab } from '../lib/camEngine';
+import {
+  getChamferMetrics,
+  getCountersinkToolpathMetrics,
+  getPerimeterTabRanges,
+  hasChamferOperation,
+  subdivideSegmentByTabs,
+  TabRange,
+} from '../lib/camEngine';
 import { textToPolylines } from '../lib/vectorFont';
 import {
   CamSettings,
@@ -271,12 +278,18 @@ export function DraftingCanvas({
     [plate, cam]
   );
 
+  const perimeterTabs = useMemo(() => {
+    if (!cam.useTabs || !cam.cutPerimeter) return [];
+    const perim = segments.find((s) => s.kind === 'perimeter');
+    if (!perim || perim.points.length < 4) return [];
+    return getPerimeterTabRanges(perim.points, cam.tabWidth, cam.cutToolDiameter);
+  }, [segments, cam.useTabs, cam.cutPerimeter, cam.tabWidth, cam.cutToolDiameter]);
+
   // Build SVG path(s) for the carved portion of a segment up to maxCutDist, optionally leaving holding tabs intact
   const buildCarvedPath = (
     pts: Point2D[],
     maxCutDist: number,
-    totalCutLen: number,
-    skipTabs: boolean
+    tabRanges: TabRange[]
   ): string => {
     if (pts.length === 0 || maxCutDist < 0) return '';
     if (pts.length === 1) {
@@ -293,19 +306,25 @@ export function DraftingCanvas({
       if (d < 1e-4) continue;
       const segEnd = Math.min(d, maxCutDist - acc);
       const tEnd = segEnd / d;
-      const bx = a.x + (b.x - a.x) * tEnd;
-      const by = a.y + (b.y - a.y) * tEnd;
-      const midDist = acc + segEnd / 2;
-      const inTab = skipTabs && isInTab(midDist, totalCutLen, cam.tabWidth);
+      const clippedB = {
+        x: a.x + (b.x - a.x) * tEnd,
+        y: a.y + (b.y - a.y) * tEnd,
+      };
+      const pieces =
+        tabRanges.length > 0
+          ? subdivideSegmentByTabs(a, clippedB, acc, tabRanges)
+          : [{ a, b: clippedB, inTab: false, startDist: acc, endDist: acc + segEnd }];
 
-      if (inTab) {
-        drawing = false;
-      } else {
-        if (!drawing) {
-          parts.push(`M ${round3(a.x)} ${round3(a.y)}`);
-          drawing = true;
+      for (const piece of pieces) {
+        if (piece.inTab) {
+          drawing = false;
+        } else {
+          if (!drawing) {
+            parts.push(`M ${round3(piece.a.x)} ${round3(piece.a.y)}`);
+            drawing = true;
+          }
+          parts.push(`L ${round3(piece.b.x)} ${round3(piece.b.y)}`);
         }
-        parts.push(`L ${round3(bx)} ${round3(by)}`);
       }
       acc += d;
     }
@@ -313,15 +332,18 @@ export function DraftingCanvas({
     return parts.join(' ');
   };
 
+  const hasOp2 = useMemo(() => hasChamferOperation(plate, cam), [plate, cam]);
+
   const activeToolLabel = useMemo(() => {
     if (!activeSimPoint) return '';
     if (activeSimPoint.kind === 'engrave') return 'T1 · Engrave';
     if (activeSimPoint.kind === 'chamfer') return 'T2 · Chamfer';
-    const tNum = cam.chamferEnabled ? 'T3' : 'T2';
+    if (activeSimPoint.kind === 'countersink') return 'T2 · CSK';
+    const tNum = hasOp2 ? 'T3' : 'T2';
     if (activeSimPoint.kind === 'cutout') return `${tNum} · Cutout`;
     if (activeSimPoint.kind === 'mounting') return `${tNum} · Mount`;
     return `${tNum} · Perimeter`;
-  }, [activeSimPoint, cam.chamferEnabled]);
+  }, [activeSimPoint, hasOp2]);
 
   // Screen <-> Plate mm coordinate helper
   const screenToPlateMm = (clientX: number, clientY: number): Point2D => {
@@ -525,7 +547,7 @@ export function DraftingCanvas({
 
   const toolColor = (kind: ToolpathSegment['kind']) => {
     if (kind === 'engrave') return '#d97706';
-    if (kind === 'chamfer') return '#7c3aed';
+    if (kind === 'chamfer' || kind === 'countersink') return '#7c3aed';
     if (kind === 'cutout') return '#0284c7';
     if (kind === 'mounting') return '#059669';
     return '#dc2626';
@@ -1535,7 +1557,7 @@ export function DraftingCanvas({
                     if (seg.kind === 'engrave') {
                       const d = done
                         ? polylineToSvgPath(seg.points, seg.closed)
-                        : buildCarvedPath(pts, localCut, cutLen, false);
+                        : buildCarvedPath(pts, localCut, []);
                       if (!d) return null;
                       return (
                         <path
@@ -1553,7 +1575,7 @@ export function DraftingCanvas({
                     if (seg.kind === 'chamfer') {
                       const d = done
                         ? polylineToSvgPath(seg.points, seg.closed)
-                        : buildCarvedPath(pts, localCut, cutLen, false);
+                        : buildCarvedPath(pts, localCut, []);
                       if (!d) return null;
                       const bevelW = Math.max(0.9, (chamferMetrics?.bevelWidthMm ?? 0.8) * 1.9);
                       return (
@@ -1580,12 +1602,41 @@ export function DraftingCanvas({
                       );
                     }
 
+                    if (seg.kind === 'countersink') {
+                      const csk = getCountersinkToolpathMetrics(plate, cam);
+                      const cx =
+                        pts.length === 1
+                          ? pts[0].x
+                          : pts.reduce((sum, p) => sum + p.x, 0) / pts.length;
+                      const cy =
+                        pts.length === 1
+                          ? pts[0].y
+                          : pts.reduce((sum, p) => sum + p.y, 0) / pts.length;
+                      const prog = done ? 1 : Math.max(0.2, Math.min(1, localCut / Math.max(0.1, cutLen)));
+                      const r = (csk.cs.diameterMm / 2) * prog;
+                      return (
+                        <g key={`rm-${seg.id}`}>
+                          <circle
+                            cx={cx}
+                            cy={cy}
+                            r={r}
+                            fill="#cbd5e1"
+                            fillOpacity={0.8}
+                            stroke="#0f172a"
+                            strokeOpacity={0.45}
+                            strokeWidth={0.35}
+                          />
+                        </g>
+                      );
+                    }
+
                     const isPerim = seg.kind === 'perimeter';
-                    const skipTabs = isPerim && Boolean(cam.useTabs);
+                    const segTabs = isPerim && cam.useTabs ? perimeterTabs : [];
+                    const skipTabs = segTabs.length > 0;
                     const d =
                       done && !skipTabs
                         ? polylineToSvgPath(seg.points, seg.closed)
-                        : buildCarvedPath(pts, done ? cutLen : localCut, cutLen, skipTabs);
+                        : buildCarvedPath(pts, done ? cutLen : localCut, segTabs);
                     if (!d) return null;
                     const kerf = Math.max(0.6, cam.cutToolDiameter);
 
@@ -1657,42 +1708,26 @@ export function DraftingCanvas({
                 />
               ))}
 
-              {/* Holding tab markers on outer perimeter */}
-              {cam.useTabs &&
-                cam.cutPerimeter &&
-                (() => {
-                  const perim = segments.find((s) => s.kind === 'perimeter');
-                  if (!perim || perim.points.length < 4) return null;
-                  const totalLen = polylineLength(perim.points, true);
-                  const fracs = [0.125, 0.375, 0.625, 0.875];
-                  return fracs.map((f, idx) => {
-                    const target = f * totalLen;
-                    let acc = 0;
-                    for (let i = 0; i < perim.points.length; i++) {
-                      const a = perim.points[i];
-                      const b = perim.points[(i + 1) % perim.points.length];
-                      const d = Math.hypot(b.x - a.x, b.y - a.y);
-                      if (acc + d >= target && d > 0.001) {
-                        const t = (target - acc) / d;
-                        const tx = a.x + (b.x - a.x) * t;
-                        const ty = a.y + (b.y - a.y) * t;
-                        return (
-                          <circle
-                            key={`tab-${idx}`}
-                            cx={tx}
-                            cy={ty}
-                            r={2.2}
-                            fill="#fef3c7"
-                            stroke="#d97706"
-                            strokeWidth={1.2 * strokeInv}
-                          />
-                        );
-                      }
-                      acc += d;
-                    }
-                    return null;
-                  });
-                })()}
+              {/* Holding tab markers on outer perimeter (6 tabs: 2 per long side, 1 centered per short side) */}
+              {perimeterTabs.map((tab, idx) => {
+                const isHorizontal = tab.side === 'top' || tab.side === 'bottom';
+                const bw = isHorizontal ? tab.physicalWidth : 2.6;
+                const bh = isHorizontal ? 2.6 : tab.physicalWidth;
+                return (
+                  <g key={`tab-${idx}`}>
+                    <rect
+                      x={tab.x - bw / 2}
+                      y={tab.y - bh / 2}
+                      width={bw}
+                      height={bh}
+                      rx={0.9}
+                      fill="#fef3c7"
+                      stroke="#d97706"
+                      strokeWidth={1.1 * strokeInv}
+                    />
+                  </g>
+                );
+              })}
 
               {/* Simulated Spindle Tool Head */}
               {activeSimPoint && (
@@ -1703,7 +1738,7 @@ export function DraftingCanvas({
                     r={
                       activeSimPoint.kind === 'engrave'
                         ? Math.max(1.2, cam.engraveToolDiameter)
-                        : activeSimPoint.kind === 'chamfer'
+                        : activeSimPoint.kind === 'chamfer' || activeSimPoint.kind === 'countersink'
                           ? (cam.chamferToolDiameter ?? 6.35) / 2
                           : cam.cutToolDiameter / 2
                     }
@@ -1913,9 +1948,9 @@ export function DraftingCanvas({
               <span className="flex items-center gap-1">
                 <i className="w-2.5 h-0.5 bg-amber-600 inline-block" /> Engrave
               </span>
-              {cam.chamferEnabled && (
+              {hasOp2 && (
                 <span className="flex items-center gap-1">
-                  <i className="w-2.5 h-0.5 bg-violet-600 inline-block" /> Chamfer
+                  <i className="w-2.5 h-0.5 bg-violet-600 inline-block" /> {cam.chamferEnabled && plate.mountingCountersink ? 'Chamfer / CSK' : cam.chamferEnabled ? 'Chamfer' : 'CSK'}
                 </span>
               )}
               <span className="flex items-center gap-1">

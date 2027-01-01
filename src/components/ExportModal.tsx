@@ -7,6 +7,8 @@ import {
   generateDxfExport,
   generateGcode,
   generateSvgExport,
+  hasChamferOperation,
+  hasCountersinkToolpath,
   sanitizeFileSlug,
 } from '../lib/camEngine';
 import { getStockPlacement } from '../lib/geometry';
@@ -37,6 +39,15 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
     [project.plate, project.cam]
   );
 
+  const hasCskOp = hasCountersinkToolpath(project.plate);
+  const hasOp2 = hasChamferOperation(project.plate, project.cam);
+  const op2Label =
+    project.cam.chamferEnabled && hasCskOp
+      ? 'Chamfer & Countersinks'
+      : project.cam.chamferEnabled
+        ? 'Chamfer Bevel'
+        : 'Countersinks';
+
   const handleDownloadGcode = (mode: GcodeExportMode) => {
     const suffix =
       mode === 'combined'
@@ -44,8 +55,12 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
         : mode === 'engrave'
           ? '01-engrave-vbit.nc'
           : mode === 'chamfer'
-            ? '02-chamfer-bevel.nc'
-            : project.cam.chamferEnabled
+            ? project.cam.chamferEnabled
+              ? hasCskOp
+                ? '02-chamfer-countersink.nc'
+                : '02-chamfer-bevel.nc'
+              : '02-countersinks.nc'
+            : hasOp2
               ? '03-cutouts-endmill.nc'
               : '02-cutouts-endmill.nc';
     downloadTextFile(`${slug}-${suffix}`, generateGcode(project, mode));
@@ -164,7 +179,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                   <Download className="w-4 h-4 text-sky-700 shrink-0" />
                 </button>
 
-                {project.cam.chamferEnabled && (
+                {hasOp2 && (
                   <button
                     type="button"
                     onClick={() => handleDownloadGcode('chamfer')}
@@ -172,10 +187,12 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                   >
                     <div>
                       <div className="text-xs font-semibold text-slate-900">
-                        02. Chamfer Bevel (.nc)
+                        02. {op2Label} (.nc)
                       </div>
                       <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                        T2 · {project.cam.chamferToolDiameter ?? 6.35}mm {project.cam.chamferAngle ?? 90}° bit · {project.cam.chamferDepth ?? 0.8}mm depth · {project.cam.chamferRpm ?? project.cam.cutRpm} RPM
+                        T2 · {project.cam.chamferToolDiameter ?? 6.35}mm {project.cam.chamferAngle ?? 90}° bit
+                        {project.cam.chamferEnabled ? ` · ${project.cam.chamferDepth ?? 0.8}mm bevel` : ''}
+                        {hasCskOp ? ' · CSK holes' : ''} · {project.cam.chamferRpm ?? project.cam.cutRpm} RPM
                       </div>
                     </div>
                     <Download className="w-4 h-4 text-violet-700 shrink-0" />
@@ -189,10 +206,10 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                 >
                   <div>
                     <div className="text-xs font-semibold text-slate-900">
-                      {project.cam.chamferEnabled ? '03.' : '02.'} Cutouts &amp; Profile (.nc)
+                      {hasOp2 ? '03.' : '02.'} Cutouts &amp; Profile (.nc)
                     </div>
                     <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                      {project.cam.chamferEnabled ? 'T3' : 'T2'} · {project.cam.cutToolDiameter}mm end mill · {project.cam.cutStepdown}mm/pass · {project.cam.useTabs ? '4 tabs' : 'no tabs'}
+                      {hasOp2 ? 'T3' : 'T2'} · {project.cam.cutToolDiameter}mm end mill · {project.cam.cutStepdown}mm/pass · {project.cam.useTabs ? '6 tabs' : 'no tabs'}
                     </div>
                   </div>
                   <Download className="w-4 h-4 text-sky-700 shrink-0" />
@@ -208,7 +225,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                       Combined Program (.nc)
                     </div>
                     <div className="text-[11px] text-sky-100">
-                      {project.cam.chamferEnabled
+                      {hasOp2
                         ? 'M600 pause + M6 T1 / T2 / T3 tool changes'
                         : 'M600 pause + M6 T1 / T2 tool change'}
                     </div>
@@ -295,7 +312,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
               <div className="font-semibold text-slate-800">Before Milling Checklist</div>
               <div>1. Secure stock flat on wasteboard with clamps or double-sided tape.</div>
               <div>2. Set work origin to {project.cam.origin === 'bottom-left' ? 'bottom-left corner of the stock' : 'center of the stock'} and probe Z top surface.</div>
-              <div>3. Run 01 (T1) first{project.cam.chamferEnabled ? ', then 02 (T2 chamfer), then 03 (T3 end mill)' : ', then 02 (T2 end mill)'}. If the Z1 prompts for the previous tool first, it is unloading the tool still registered in spindle memory before asking for the next one.</div>
+              <div>3. Run 01 (T1) first{hasOp2 ? `, then 02 (T2 ${op2Label.toLowerCase()}), then 03 (T3 end mill)` : ', then 02 (T2 end mill)'}. If the Z1 prompts for the previous tool first, it is unloading the tool still registered in spindle memory before asking for the next one.</div>
             </div>
           </div>
 
@@ -307,8 +324,8 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                   [
                     { id: 'combined', label: 'Combined' },
                     { id: 'engrave', label: 'Engrave' },
-                    ...(project.cam.chamferEnabled
-                      ? [{ id: 'chamfer' as const, label: 'Chamfer' }]
+                    ...(hasOp2
+                      ? [{ id: 'chamfer' as const, label: hasCskOp && !project.cam.chamferEnabled ? 'CSK' : 'Chamfer' }]
                       : []),
                     { id: 'cutouts', label: 'Cutouts' },
                   ] as Array<{ id: GcodeExportMode; label: string }>
