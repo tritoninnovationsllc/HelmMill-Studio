@@ -158,7 +158,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                       01. Engraving Pass (.nc)
                     </div>
                     <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                      {project.cam.engraveToolDiameter}mm bit · {project.cam.engraveDepth}mm depth · {project.cam.engraveRpm} RPM
+                      T1 · {project.cam.engraveToolDiameter}mm bit · {project.cam.engraveDepth}mm depth · {project.cam.engraveRpm} RPM
                     </div>
                   </div>
                   <Download className="w-4 h-4 text-sky-700 shrink-0" />
@@ -175,7 +175,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                         02. Chamfer Bevel (.nc)
                       </div>
                       <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                        {project.cam.chamferToolDiameter ?? 6.35}mm {project.cam.chamferAngle ?? 90}° bit · {project.cam.chamferDepth ?? 0.8}mm depth · {project.cam.chamferRpm ?? project.cam.cutRpm} RPM
+                        T2 · {project.cam.chamferToolDiameter ?? 6.35}mm {project.cam.chamferAngle ?? 90}° bit · {project.cam.chamferDepth ?? 0.8}mm depth · {project.cam.chamferRpm ?? project.cam.cutRpm} RPM
                       </div>
                     </div>
                     <Download className="w-4 h-4 text-violet-700 shrink-0" />
@@ -192,7 +192,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                       {project.cam.chamferEnabled ? '03.' : '02.'} Cutouts &amp; Profile (.nc)
                     </div>
                     <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                      {project.cam.cutToolDiameter}mm end mill · {project.cam.cutStepdown}mm/pass · {project.cam.useTabs ? '4 tabs' : 'no tabs'}
+                      {project.cam.chamferEnabled ? 'T3' : 'T2'} · {project.cam.cutToolDiameter}mm end mill · {project.cam.cutStepdown}mm/pass · {project.cam.useTabs ? '4 tabs' : 'no tabs'}
                     </div>
                   </div>
                   <Download className="w-4 h-4 text-sky-700 shrink-0" />
@@ -295,7 +295,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
               <div className="font-semibold text-slate-800">Before Milling Checklist</div>
               <div>1. Secure stock flat on wasteboard with clamps or double-sided tape.</div>
               <div>2. Set work origin to {project.cam.origin === 'bottom-left' ? 'bottom-left corner of the stock' : 'center of the stock'} and probe Z top surface.</div>
-              <div>3. Run engraving pass first, swap to {project.cam.cutToolDiameter} mm end mill, and re-probe Z.</div>
+              <div>3. Run 01 (T1) first{project.cam.chamferEnabled ? ', then 02 (T2 chamfer), then 03 (T3 end mill)' : ', then 02 (T2 end mill)'}. If the Z1 prompts for the previous tool first, it is unloading the tool still registered in spindle memory before asking for the next one.</div>
             </div>
           </div>
 
