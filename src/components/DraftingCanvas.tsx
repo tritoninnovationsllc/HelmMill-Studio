@@ -337,13 +337,12 @@ export function DraftingCanvas({
   const activeToolLabel = useMemo(() => {
     if (!activeSimPoint) return '';
     if (activeSimPoint.kind === 'engrave') return 'T1 · Engrave';
-    if (activeSimPoint.kind === 'chamfer') return 'T2 · Chamfer';
-    if (activeSimPoint.kind === 'countersink') return 'T2 · CSK';
-    const tNum = hasOp2 ? 'T3' : 'T2';
-    if (activeSimPoint.kind === 'cutout') return `${tNum} · Cutout`;
-    if (activeSimPoint.kind === 'mounting') return `${tNum} · Mount`;
-    return `${tNum} · Perimeter`;
-  }, [activeSimPoint, hasOp2]);
+    if (activeSimPoint.kind === 'cutout') return 'T2 · Cutout';
+    if (activeSimPoint.kind === 'mounting') return 'T2 · Mount';
+    if (activeSimPoint.kind === 'perimeter') return 'T2 · Perimeter';
+    if (activeSimPoint.kind === 'chamfer') return 'T3 · Chamfer';
+    return 'T3 · CSK';
+  }, [activeSimPoint]);
 
   // Screen <-> Plate mm coordinate helper
   const screenToPlateMm = (clientX: number, clientY: number): Point2D => {

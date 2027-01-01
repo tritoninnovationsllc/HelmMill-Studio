@@ -822,11 +822,11 @@ export function RightInspector({
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-xs font-semibold text-slate-900">
-                    {hasOp2 ? 'Beveled Edge (Op 2)' : 'Beveled Edge (Chamfer)'}
+                    {hasOp2 ? 'Beveled Edge (Op 3)' : 'Beveled Edge (Chamfer)'}
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     {hasCskOp
-                      ? 'Perimeter bevel & countersinks (T2 bit)'
+                      ? 'Perimeter bevel & countersinks (T3 bit)'
                       : 'Outer perimeter chamfering bit'}
                   </p>
                 </div>
@@ -981,7 +981,7 @@ export function RightInspector({
       {/* Cutout End Mill Settings */}
       <section className="p-4 border-b border-slate-200 space-y-2.5">
         <h3 className="text-xs font-semibold text-slate-900">
-          Cutouts &amp; Profile ({hasChamferOperation(plate, cam) ? 'Op 3' : 'Op 2'})
+          Cutouts &amp; Profile (Op 2)
         </h3>
         <div className="grid grid-cols-2 gap-2">
           <div>

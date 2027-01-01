@@ -54,15 +54,13 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
         ? 'makera-z1-full.nc'
         : mode === 'engrave'
           ? '01-engrave-vbit.nc'
-          : mode === 'chamfer'
-            ? project.cam.chamferEnabled
+          : mode === 'cutouts'
+            ? '02-cutouts-endmill.nc'
+            : project.cam.chamferEnabled
               ? hasCskOp
-                ? '02-chamfer-countersink.nc'
-                : '02-chamfer-bevel.nc'
-              : '02-countersinks.nc'
-            : hasOp2
-              ? '03-cutouts-endmill.nc'
-              : '02-cutouts-endmill.nc';
+                ? '03-chamfer-countersink.nc'
+                : '03-chamfer-bevel.nc'
+              : '03-countersinks.nc';
     downloadTextFile(`${slug}-${suffix}`, generateGcode(project, mode));
   };
 
@@ -179,6 +177,22 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                   <Download className="w-4 h-4 text-sky-700 shrink-0" />
                 </button>
 
+                <button
+                  type="button"
+                  onClick={() => handleDownloadGcode('cutouts')}
+                  className="w-full flex items-center justify-between px-3 py-2.5 text-left border border-slate-200 hover:border-sky-400 hover:bg-sky-50/50 rounded-md transition-colors cursor-pointer"
+                >
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">
+                      02. Cutouts &amp; Profile (.nc)
+                    </div>
+                    <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                      T2 · {project.cam.cutToolDiameter}mm end mill · {project.cam.cutStepdown}mm/pass · {project.cam.useTabs ? '6 tabs' : 'no tabs'}
+                    </div>
+                  </div>
+                  <Download className="w-4 h-4 text-sky-700 shrink-0" />
+                </button>
+
                 {hasOp2 && (
                   <button
                     type="button"
@@ -187,10 +201,10 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                   >
                     <div>
                       <div className="text-xs font-semibold text-slate-900">
-                        02. {op2Label} (.nc)
+                        03. {op2Label} (.nc)
                       </div>
                       <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                        T2 · {project.cam.chamferToolDiameter ?? 6.35}mm {project.cam.chamferAngle ?? 90}° bit
+                        T3 · {project.cam.chamferToolDiameter ?? 6.35}mm {project.cam.chamferAngle ?? 90}° bit
                         {project.cam.chamferEnabled ? ` · ${project.cam.chamferDepth ?? 0.8}mm bevel` : ''}
                         {hasCskOp ? ' · CSK holes' : ''} · {project.cam.chamferRpm ?? project.cam.cutRpm} RPM
                       </div>
@@ -198,22 +212,6 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                     <Download className="w-4 h-4 text-violet-700 shrink-0" />
                   </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => handleDownloadGcode('cutouts')}
-                  className="w-full flex items-center justify-between px-3 py-2.5 text-left border border-slate-200 hover:border-sky-400 hover:bg-sky-50/50 rounded-md transition-colors cursor-pointer"
-                >
-                  <div>
-                    <div className="text-xs font-semibold text-slate-900">
-                      {hasOp2 ? '03.' : '02.'} Cutouts &amp; Profile (.nc)
-                    </div>
-                    <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                      {hasOp2 ? 'T3' : 'T2'} · {project.cam.cutToolDiameter}mm end mill · {project.cam.cutStepdown}mm/pass · {project.cam.useTabs ? '6 tabs' : 'no tabs'}
-                    </div>
-                  </div>
-                  <Download className="w-4 h-4 text-sky-700 shrink-0" />
-                </button>
 
                 <button
                   type="button"
@@ -226,8 +224,8 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                     </div>
                     <div className="text-[11px] text-sky-100">
                       {hasOp2
-                        ? 'M600 pause + M6 T1 / T2 / T3 tool changes'
-                        : 'M600 pause + M6 T1 / T2 tool change'}
+                        ? 'Native M6 T1 / T2 / T3 tool changes'
+                        : 'Native M6 T1 / T2 tool change'}
                     </div>
                   </div>
                   <Download className="w-4 h-4 shrink-0" />
@@ -312,7 +310,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
               <div className="font-semibold text-slate-800">Before Milling Checklist</div>
               <div>1. Secure stock flat on wasteboard with clamps or double-sided tape.</div>
               <div>2. Set work origin to {project.cam.origin === 'bottom-left' ? 'bottom-left corner of the stock' : 'center of the stock'} and probe Z top surface.</div>
-              <div>3. Run 01 (T1) first{hasOp2 ? `, then 02 (T2 ${op2Label.toLowerCase()}), then 03 (T3 end mill)` : ', then 02 (T2 end mill)'}. If the Z1 prompts for the previous tool first, it is unloading the tool still registered in spindle memory before asking for the next one.</div>
+              <div>3. Run 01 (T1) first, then 02 (T2 end mill){hasOp2 ? `, then 03 (T3 ${op2Label.toLowerCase()})` : ''}. If the Z1 prompts for the previous tool first, it is unloading the tool still registered in spindle memory before asking for the next one.</div>
             </div>
           </div>
 
@@ -324,10 +322,10 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                   [
                     { id: 'combined', label: 'Combined' },
                     { id: 'engrave', label: 'Engrave' },
+                    { id: 'cutouts', label: 'Cutouts' },
                     ...(hasOp2
                       ? [{ id: 'chamfer' as const, label: hasCskOp && !project.cam.chamferEnabled ? 'CSK' : 'Chamfer' }]
                       : []),
-                    { id: 'cutouts', label: 'Cutouts' },
                   ] as Array<{ id: GcodeExportMode; label: string }>
                 ).map((m) => (
                   <button

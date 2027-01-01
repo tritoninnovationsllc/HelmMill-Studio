@@ -142,13 +142,13 @@ export function hasCountersinkToolpath(plate: PlateConfig): boolean {
   return Boolean(plate.mountingCountersink && getMountingHoles(plate).length > 0);
 }
 
-/** True when Operation 02 (T2 chamfer bit) has at least one feature to cut (perimeter bevel and/or countersinks) */
+/** True when Operation 03 (T3 chamfer bit) has at least one feature to cut (perimeter bevel and/or countersinks) */
 export function hasChamferOperation(plate: PlateConfig, cam: CamSettings): boolean {
   return Boolean(cam.chamferEnabled) || hasCountersinkToolpath(plate);
 }
 
 /**
- * Compute plunge depth and circular-interpolation orbit radius so the T2 chamfer bit
+ * Compute plunge depth and circular-interpolation orbit radius so the T3 chamfer bit
  * cuts the exact target major countersink diameter at Z = 0, staying within both the
  * bit's flute length and the plate thickness.
  */
@@ -220,48 +220,6 @@ export function buildToolpaths(project: PanelProject): {
       depth: Math.max(0.05, cam.engraveDepth),
     });
   });
-
-  // 1b. Outer perimeter chamfer bevel (run BEFORE cutting the panel free from stock)
-  if (cam.chamferEnabled) {
-    const cm = getChamferMetrics(plate, cam);
-    const chamferPts = roundedRectPoints(
-      plate.width / 2,
-      plate.height / 2,
-      plate.width + cm.toolCenterOffsetMm * 2,
-      plate.height + cm.toolCenterOffsetMm * 2,
-      plate.cornerRadius + cm.toolCenterOffsetMm,
-      10
-    );
-    segments.push({
-      id: 'chamfer-0',
-      kind: 'chamfer',
-      label: `Perimeter Chamfer (${cm.bevelAngleDeg.toFixed(0)}° · ${round3(cm.depth)} mm)`,
-      points: chamferPts,
-      closed: true,
-      passes: 1,
-      depth: cm.totalPlungeDepthMm,
-    });
-  }
-
-  // 1c. Mounting hole countersinks (cut with T2 chamfer bit in Operation 02, before holes are drilled through)
-  const mountingHolesForCsk = getMountingHoles(plate);
-  if (plate.mountingCountersink && mountingHolesForCsk.length > 0) {
-    const csk = getCountersinkToolpathMetrics(plate, cam);
-    mountingHolesForCsk.forEach((hole, idx) => {
-      const pts = csk.isDirectPlunge
-        ? [{ x: hole.x, y: hole.y }]
-        : circlePoints(hole.x, hole.y, csk.orbitRadiusMm * 2, 36);
-      segments.push({
-        id: `csk-${idx}`,
-        kind: 'countersink',
-        label: `Countersink ${idx + 1}: ${csk.cs.screwLabel ? csk.cs.screwLabel + ' ' : ''}Ø${csk.cs.diameterMm} mm`,
-        points: pts,
-        closed: pts.length > 2,
-        passes: csk.passes,
-        depth: csk.plungeDepthMm,
-      });
-    });
-  }
 
   // 2. Switch cutout operations (inside offset)
   switches.forEach((sw, idx) => {
@@ -356,6 +314,48 @@ export function buildToolpaths(project: PanelProject): {
       passes: cutPasses,
       depth: fullCutDepth,
       hasTabs: cam.useTabs,
+    });
+  }
+
+  // 5a. Outer perimeter chamfer bevel (Op 3, run last while holding tabs keep plate fixed)
+  if (cam.chamferEnabled) {
+    const cm = getChamferMetrics(plate, cam);
+    const chamferPts = roundedRectPoints(
+      plate.width / 2,
+      plate.height / 2,
+      plate.width + cm.toolCenterOffsetMm * 2,
+      plate.height + cm.toolCenterOffsetMm * 2,
+      plate.cornerRadius + cm.toolCenterOffsetMm,
+      10
+    );
+    segments.push({
+      id: 'chamfer-0',
+      kind: 'chamfer',
+      label: `Perimeter Chamfer (${cm.bevelAngleDeg.toFixed(0)}° · ${round3(cm.depth)} mm)`,
+      points: chamferPts,
+      closed: true,
+      passes: 1,
+      depth: cm.totalPlungeDepthMm,
+    });
+  }
+
+  // 5b. Mounting hole countersinks (cut with T3 chamfer bit in Operation 03, after holes are drilled through while plate is held by tabs)
+  const mountingHolesForCsk = getMountingHoles(plate);
+  if (plate.mountingCountersink && mountingHolesForCsk.length > 0) {
+    const csk = getCountersinkToolpathMetrics(plate, cam);
+    mountingHolesForCsk.forEach((hole, idx) => {
+      const pts = csk.isDirectPlunge
+        ? [{ x: hole.x, y: hole.y }]
+        : circlePoints(hole.x, hole.y, csk.orbitRadiusMm * 2, 36);
+      segments.push({
+        id: `csk-${idx}`,
+        kind: 'countersink',
+        label: `Countersink ${idx + 1}: ${csk.cs.screwLabel ? csk.cs.screwLabel + ' ' : ''}Ø${csk.cs.diameterMm} mm`,
+        points: pts,
+        closed: pts.length > 2,
+        passes: csk.passes,
+        depth: csk.plungeDepthMm,
+      });
     });
   }
 
@@ -790,7 +790,7 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
       : []),
     ...(mode === 'combined'
       ? [
-          `; Tool Change Note: Uses M600 pause + M6 between tools; press Resume after swapping bits`,
+          `; Tool Change Note: Uses native Makera Z1 M6 tool-change moves and prompts between operations`,
         ]
       : []),
     `; Generated: ${formatGcodeTimestamp(new Date())}`,
@@ -809,9 +809,8 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
 
   let prevEmitted = false;
   let opNum = 1;
-  const chamferToolNum = 2;
-  const hasOp2 = hasChamferOperation(plate, cam);
-  const cutToolNum = hasOp2 ? 3 : 2;
+  const cutToolNum = 2;
+  const chamferToolNum = 3;
 
   if (emitEngrave) {
     lines.push(`; === OPERATION ${opNum}: ENGRAVING ===`);
@@ -826,11 +825,30 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
     opNum++;
   }
 
+  if (emitCut) {
+    if (prevEmitted) {
+      lines.push(`; === TOOL CHANGE FOR MAKERA Z1 ===`);
+      lines.push(`G0 Z${toolChangeZ} ; Safe tool-change clearance`);
+      lines.push(`; Swap to T${cutToolNum}: ${cam.cutToolDiameter} mm flat end mill`);
+      lines.push(``);
+    }
+    lines.push(`; === OPERATION ${opNum}: CUTOUTS & PROFILE ===`);
+    lines.push(`; Tool: T${cutToolNum} - ${cam.cutToolDiameter} mm flat end mill | Stepdown: ${cam.cutStepdown} mm`);
+    lines.push(`M6 T${cutToolNum}`);
+    lines.push(`M3 S${safeRate(cam.cutRpm, 10000, 1000)}`);
+    lines.push(`G4 P1.5`);
+    cutSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));
+    lines.push(`M5`);
+    lines.push(``);
+    prevEmitted = true;
+    opNum++;
+  }
+
   if (emitChamfer) {
     const cm = getChamferMetrics(plate, cam);
     const hasBevel = chamferSegs.some((s) => s.kind === 'chamfer');
     const cskSegCount = chamferSegs.filter((s) => s.kind === 'countersink').length;
-    const op2Title =
+    const op3Title =
       hasBevel && cskSegCount > 0
         ? 'CHAMFER & COUNTERSINKS'
         : hasBevel
@@ -838,14 +856,11 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
           : 'MOUNTING COUNTERSINKS';
     if (prevEmitted) {
       lines.push(`; === TOOL CHANGE FOR MAKERA Z1 ===`);
-      lines.push(`M5 ; Ensure spindle is stopped`);
       lines.push(`G0 Z${toolChangeZ} ; Safe tool-change clearance`);
-      lines.push(`G0 X0 Y0 ; Park near work origin for manual bit swap`);
       lines.push(`; Swap to T${chamferToolNum}: ${cm.toolDia} mm ${cm.angle} deg chamfer bit`);
-      lines.push(`M600 ; Pause for manual tool change - press Resume after swapping bit`);
       lines.push(``);
     }
-    lines.push(`; === OPERATION ${opNum}: ${op2Title} ===`);
+    lines.push(`; === OPERATION ${opNum}: ${op3Title} ===`);
     lines.push(`; Tool: T${chamferToolNum} - ${cm.toolDia} mm ${cm.angle} deg chamfer bit`);
     if (hasBevel) {
       lines.push(`; Bevel: ${cm.bevelAngleDeg} deg | Depth: ${cm.depth} mm | Top width: ${cm.bevelWidthMm} mm | Tool Z: -${cm.totalPlungeDepthMm} mm`);
@@ -870,28 +885,6 @@ export function generateGcode(project: PanelProject, mode: GcodeExportMode = 'co
     lines.push(`M3 S${safeRate(cam.chamferRpm ?? cam.cutRpm, 10000, 1000)}`);
     lines.push(`G4 P1.5`);
     chamferSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));
-    lines.push(`M5`);
-    lines.push(``);
-    prevEmitted = true;
-    opNum++;
-  }
-
-  if (emitCut) {
-    if (prevEmitted) {
-      lines.push(`; === TOOL CHANGE FOR MAKERA Z1 ===`);
-      lines.push(`M5 ; Ensure spindle is stopped`);
-      lines.push(`G0 Z${toolChangeZ} ; Safe tool-change clearance`);
-      lines.push(`G0 X0 Y0 ; Park near work origin for manual bit swap`);
-      lines.push(`; Swap to T${cutToolNum}: ${cam.cutToolDiameter} mm flat end mill`);
-      lines.push(`M600 ; Pause for manual tool change - press Resume after swapping bit`);
-      lines.push(``);
-    }
-    lines.push(`; === OPERATION ${opNum}: CUTOUTS & PROFILE ===`);
-    lines.push(`; Tool: T${cutToolNum} - ${cam.cutToolDiameter} mm flat end mill | Stepdown: ${cam.cutStepdown} mm`);
-    lines.push(`M6 T${cutToolNum}`);
-    lines.push(`M3 S${safeRate(cam.cutRpm, 10000, 1000)}`);
-    lines.push(`G4 P1.5`);
-    cutSegs.forEach((s) => appendSegmentGcode(lines, s, plate, cam));
     lines.push(`M5`);
     lines.push(``);
   }
