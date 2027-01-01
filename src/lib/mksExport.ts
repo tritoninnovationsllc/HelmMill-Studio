@@ -510,7 +510,8 @@ function build3dToolpathLines(
         ? getPerimeterTabRanges(
             seg.points,
             safeTabWidth,
-            Math.max(0.1, Number.isFinite(cam.cutToolDiameter) ? cam.cutToolDiameter : 3.175)
+            Math.max(0.1, Number.isFinite(cam.cutToolDiameter) ? cam.cutToolDiameter : 3.175),
+            cam.tabCount === 4 ? 4 : 6
           )
         : [];
     const passCount = Math.max(1, Math.ceil(totalDepth / stepdown));

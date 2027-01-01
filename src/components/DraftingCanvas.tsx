@@ -282,8 +282,13 @@ export function DraftingCanvas({
     if (!cam.useTabs || !cam.cutPerimeter) return [];
     const perim = segments.find((s) => s.kind === 'perimeter');
     if (!perim || perim.points.length < 4) return [];
-    return getPerimeterTabRanges(perim.points, cam.tabWidth, cam.cutToolDiameter);
-  }, [segments, cam.useTabs, cam.cutPerimeter, cam.tabWidth, cam.cutToolDiameter]);
+    return getPerimeterTabRanges(
+      perim.points,
+      cam.tabWidth,
+      cam.cutToolDiameter,
+      cam.tabCount === 4 ? 4 : 6
+    );
+  }, [segments, cam.useTabs, cam.cutPerimeter, cam.tabWidth, cam.cutToolDiameter, cam.tabCount]);
 
   // Build SVG path(s) for the carved portion of a segment up to maxCutDist, optionally leaving holding tabs intact
   const buildCarvedPath = (
@@ -1707,7 +1712,7 @@ export function DraftingCanvas({
                 />
               ))}
 
-              {/* Holding tab markers on outer perimeter (6 tabs: 2 per long side, 1 centered per short side) */}
+              {/* Holding tab markers on outer perimeter (4 centered per side, or 6: 2 per long side, 1 centered per short side) */}
               {perimeterTabs.map((tab, idx) => {
                 const isHorizontal = tab.side === 'top' || tab.side === 'bottom';
                 const bw = isHorizontal ? tab.physicalWidth : 2.6;

@@ -161,6 +161,8 @@ export interface CamSettings {
   safeZ: number;
   /** Include holding tabs on outer plate perimeter cutout */
   useTabs: boolean;
+  /** Number of holding tabs on outer perimeter (4 = centered on each side, 6 = 2 per long side & 1 per short side) */
+  tabCount?: 4 | 6;
   /** Holding tab width in mm */
   tabWidth: number;
   /** Holding tab thickness remaining at bottom in mm */

@@ -38,8 +38,8 @@ const CHAPTERS: TutorialChapter[] = [
     shortTitle: 'Setup & Units',
     durationSec: 8,
     narration:
-      'Start by selecting millimeters or inches in the left rail. Enter your plate width, height, and corner radius, then pick a standard fractional inch or metric acrylic thickness—or use Thickness Override for custom stock.',
-    callout: 'Switch mm / in anytime — standard thicknesses & screw sizes update automatically.',
+      'Start by selecting millimeters or inches in the left rail. Enter your plate width, height, and corner radius, then pick a standard thickness or Thickness Override. Every input—including tool sizes, feeds, and holding tabs—matches your chosen unit.',
+    callout: 'Switch mm / in anytime — all dimensions, feeds, tabs & screw presets stay in sync.',
     jumpLabel: 'Open Plate Setup',
     jumpTarget: 'design',
   },
@@ -58,24 +58,24 @@ const CHAPTERS: TutorialChapter[] = [
   {
     id: 'mounting',
     num: '03',
-    title: 'Mounting Holes & Border',
-    shortTitle: 'Mounting & Title',
-    durationSec: 8,
+    title: 'Mounting Holes & Countersinks',
+    shortTitle: 'Mounting & CSK',
+    durationSec: 9,
     narration:
-      'Select None, 4-hole, or 6-hole mounting patterns. Pick standard screw clearance holes—#6 through 1/4 inch, or M3 through M6 in metric—or enter a custom Hole Override diameter. Add an engraved perimeter border and optional top title.',
-    callout: 'Standard ASME / ISO screw clearance presets keep hardware fit exact.',
+      'Select None, 4-hole, or 6-hole mounting patterns with standard ASME or ISO screw clearance presets. Toggle on Countersink clearance holes to add matching 82 or 90 degree countersinks—showing exact major diameter, depth, and thickness checks. Countersinks are milled automatically in Operation 3 with your T3 chamfer bit.',
+    callout: 'Countersink clearance holes use exact ASME 82° / ISO 90° screw standards.',
     jumpLabel: 'Configure Mounting',
     jumpTarget: 'design',
   },
   {
     id: 'switches',
     num: '04',
-    title: 'Adding & Aligning Switches',
-    shortTitle: 'Switches & Layout',
-    durationSec: 8,
+    title: 'Switches & Auto Space',
+    shortTitle: 'Auto Space',
+    durationSec: 9,
     narration:
-      'Add rectangular rockers like Carling Contura or circular pushbuttons, toggles, and 12V USB sockets. Drag cutouts with grid snapping, rotate rockers 90 degrees, and use the toolbar to distribute evenly or center the group.',
-    callout: 'Smart alignment guides snap switches cleanly to plate center and siblings.',
+      'Add rectangular rockers or circular pushbuttons, toggles, and 12V USB sockets. Drag cutouts with smart snapping, or click Auto Space in the top toolbar to evenly space every switch horizontally and vertically and center the entire layout on the plate in one click.',
+    callout: 'Click Auto Space to balance rows, columns & center your switch group instantly.',
     jumpLabel: 'Edit Layout',
     jumpTarget: 'design',
   },
@@ -110,20 +110,20 @@ const CHAPTERS: TutorialChapter[] = [
     shortTitle: 'Blueprint & 3D',
     durationSec: 9,
     narration:
-      'Switch to Blueprint view to inspect overall dimensions, switch cutout sizes, and breaker hole callouts in your active unit—mm or inches—with dashed installed-bezel outlines. Then open Rendering to orbit the assembled panel with LED backlights on.',
-    callout: 'Verify adjacent hardware spacing visually before cutting a single chip.',
+      'Switch to Blueprint view to inspect overall dimensions, switch cutout sizes, countersink callouts, and breaker holes in your active unit. Then open Rendering to orbit the assembled panel with LED backlights and flush countersunk mounting screws.',
+    callout: 'Verify adjacent hardware spacing and flush screw heads visually before milling.',
     jumpLabel: 'Open Rendering',
     jumpTarget: 'rendering',
   },
   {
     id: 'toolpaths',
     num: '08',
-    title: 'Toolpaths & Stock Setup',
-    shortTitle: 'Toolpaths & G54',
-    durationSec: 8,
+    title: 'Toolpaths & Stock Removal',
+    shortTitle: 'Stock Removal',
+    durationSec: 10,
     narration:
-      'Open Toolpaths to review Op 1 engraving and Op 2 cutouts. Confirm your stock blank size, offset, and G54 Work Zero origin. Enable 6 holding tabs for perimeter cuts and press Play to simulate spindle motion inside the 200 by 200 millimeter Makera Z1 bed.',
-    callout: 'Work zero is always referenced to the stock blank, not the finished panel.',
+      'Open Toolpaths to inspect Op 1 Engraving, Op 2 Cutouts and Profile with 6 customizable holding tabs—2 per long side and 1 centered per short side—and Op 3 Beveled Edge and Countersinks. Toggle Stock Removal and press Play to watch actual material carved away as the spindle runs inside the Makera Z1 bed.',
+    callout: 'Stock Removal simulates T1 → T2 → T3 passes and leaves all 6 holding tabs intact.',
     jumpLabel: 'Open Toolpaths',
     jumpTarget: 'toolpaths',
   },
@@ -132,10 +132,10 @@ const CHAPTERS: TutorialChapter[] = [
     num: '09',
     title: 'Exporting for Makera Z1',
     shortTitle: 'Export CNC',
-    durationSec: 9,
+    durationSec: 10,
     narration:
-      'Click Export CNC to download your combined .nc G-code file—formatted with native Smoothieware M5 spindle stop, safe Z retract, and M6 T1 and M6 T2 tool-change prompts—or export separate Op 1 and Op 2 files, plus MKS, SVG, DXF, and 3D CAD.',
-    callout: 'Load T1 engraving bit first, then swap to T2 end mill when prompted by M6 T2.',
+      'Click Export CNC to download your combined .nc file or separate Op 1, Op 2, and Op 3 files. Engraving runs first with T1, Cutouts and Profile second with T2, and Beveled Edge and Countersinks last with T3—proceeding directly from safe Z retract into each native Makera Z1 M6 tool-change prompt without an extra pause at zero, zero.',
+    callout: 'Direct M6 T1 → T2 → T3 tool-change moves with zero extra pause at X0, Y0.',
     jumpLabel: 'Open Export CNC',
     jumpTarget: 'export',
   },
@@ -547,24 +547,25 @@ function drawTutorialFrame(
     ctx.font = 'bold 12px system-ui, sans-serif';
     ctx.fillText('Mounting & Border', wx + 16, wy + 28);
 
-    const isSix = p > 0.45;
+    const isSix = p > 0.65;
+    const cskOn = p > 0.25;
     const patBtns = ['None', '4 Holes', '6 Holes'];
     patBtns.forEach((lbl, i) => {
       const act = (i === 1 && !isSix) || (i === 2 && isSix);
-      roundRect(ctx, wx + 16 + i * 56, wy + 44, 52, 24, 4);
+      roundRect(ctx, wx + 16 + i * 56, wy + 42, 52, 24, 4);
       ctx.fillStyle = act ? '#0369a1' : '#f1f5f9';
       ctx.fill();
       ctx.fillStyle = act ? '#fff' : '#475569';
       ctx.font = '600 10px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(lbl, wx + 42 + i * 56, wy + 60);
+      ctx.fillText(lbl, wx + 42 + i * 56, wy + 58);
     });
     ctx.textAlign = 'left';
 
     ctx.fillStyle = '#64748b';
     ctx.font = '500 10px system-ui, sans-serif';
-    ctx.fillText('Screw Clearance Preset', wx + 16, wy + 96);
-    roundRect(ctx, wx + 16, wy + 102, 166, 28, 4);
+    ctx.fillText('Screw Clearance Preset', wx + 16, wy + 88);
+    roundRect(ctx, wx + 16, wy + 94, 166, 26, 4);
     ctx.fillStyle = '#f0f9ff';
     ctx.fill();
     ctx.strokeStyle = '#0284c7';
@@ -572,12 +573,46 @@ function drawTutorialFrame(
     ctx.stroke();
     ctx.fillStyle = '#0f172a';
     ctx.font = '500 11px ui-monospace, monospace';
-    ctx.fillText(isSix ? '#10 (0.201")' : 'M4 (4.5 mm)', wx + 24, wy + 120);
+    ctx.fillText(isSix ? '#10 (0.201")' : 'M4 (4.5 mm)', wx + 24, wy + 111);
+
+    // Countersink clearance holes toggle
+    ctx.fillStyle = '#334155';
+    ctx.font = '600 10px system-ui, sans-serif';
+    ctx.fillText('Countersink holes', wx + 16, wy + 148);
+    roundRect(ctx, wx + 144, wy + 135, 38, 20, 10);
+    ctx.fillStyle = cskOn ? '#0369a1' : '#cbd5e1';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cskOn ? wx + 172 : wx + 154, wy + 145, 7, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    if (cskOn) {
+      roundRect(ctx, wx + 16, wy + 164, 166, 52, 5);
+      ctx.fillStyle = '#f5f3ff';
+      ctx.fill();
+      ctx.strokeStyle = '#8b5cf6';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#4c1d95';
+      ctx.font = '600 10px system-ui, sans-serif';
+      ctx.fillText(isSix ? '#10 Standard CSK' : 'M4 Standard CSK', wx + 24, wy + 181);
+      ctx.textAlign = 'right';
+      ctx.font = '700 10px ui-monospace, monospace';
+      ctx.fillText(isSix ? 'Ø 0.385"' : 'Ø 7.5 mm', wx + 174, wy + 181);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#6d28d9';
+      ctx.font = '500 9.5px ui-monospace, monospace';
+      ctx.fillText(isSix ? '82° ASME · D 0.105"' : '90° ISO · Depth 1.5mm', wx + 24, wy + 198);
+      ctx.fillStyle = '#7c3aed';
+      ctx.font = '600 8.5px system-ui, sans-serif';
+      ctx.fillText('Milled in Op 3 (T3 bit)', wx + 24, wy + 210);
+    }
 
     ctx.fillStyle = '#64748b';
     ctx.font = '500 10px system-ui, sans-serif';
-    ctx.fillText('Optional Top Title', wx + 16, wy + 154);
-    roundRect(ctx, wx + 16, wy + 160, 166, 28, 4);
+    ctx.fillText('Optional Top Title', wx + 16, wy + 236);
+    roundRect(ctx, wx + 16, wy + 242, 166, 26, 4);
     ctx.fillStyle = '#fff';
     ctx.fill();
     ctx.strokeStyle = '#cbd5e1';
@@ -585,7 +620,7 @@ function drawTutorialFrame(
     ctx.stroke();
     ctx.fillStyle = '#0f172a';
     ctx.font = '600 11px ui-monospace, monospace';
-    ctx.fillText('HELM POWER', wx + 24, wy + 178);
+    ctx.fillText('HELM POWER', wx + 24, wy + 259);
 
     const pw = 360;
     const ph = 225;
@@ -599,29 +634,49 @@ function drawTutorialFrame(
     ctx.textAlign = 'left';
 
     const holes = [
-      [cx - pw / 2 + 18, cy - ph / 2 + 18],
-      [cx + pw / 2 - 18, cy - ph / 2 + 18],
-      [cx + pw / 2 - 18, cy + ph / 2 - 18],
-      [cx - pw / 2 + 18, cy + ph / 2 - 18],
+      [cx - pw / 2 + 20, cy - ph / 2 + 20],
+      [cx + pw / 2 - 20, cy - ph / 2 + 20],
+      [cx + pw / 2 - 20, cy + ph / 2 - 20],
+      [cx - pw / 2 + 20, cy + ph / 2 - 20],
     ];
     if (isSix) {
-      holes.push([cx, cy - ph / 2 + 18], [cx, cy + ph / 2 - 18]);
+      holes.push([cx, cy - ph / 2 + 20], [cx, cy + ph / 2 - 20]);
     }
-    holes.forEach(([hx, hy]) => {
+    holes.forEach(([hx, hy], idx) => {
+      if (cskOn) {
+        const cskGrad = ctx.createRadialGradient(hx, hy, 5, hx, hy, 14);
+        cskGrad.addColorStop(0, '#475569');
+        cskGrad.addColorStop(0.55, '#94a3b8');
+        cskGrad.addColorStop(1, '#334155');
+        ctx.beginPath();
+        ctx.arc(hx, hy, 13.5, 0, Math.PI * 2);
+        ctx.fillStyle = cskGrad;
+        ctx.fill();
+        ctx.strokeStyle = '#a78bfa';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(hx, hy, 10, 0, Math.PI * 2);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
       ctx.beginPath();
-      ctx.arc(hx, hy, 11, 0, Math.PI * 2);
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(hx, hy, 6.5, 0, Math.PI * 2);
+      ctx.arc(hx, hy, 6.2, 0, Math.PI * 2);
       ctx.fillStyle = '#e2e8f0';
       ctx.fill();
+      if (cskOn && idx === 0) {
+        ctx.fillStyle = '#c4b5fd';
+        ctx.font = '600 9.5px ui-monospace, monospace';
+        ctx.fillText(isSix ? 'CSK Ø0.385" × 82°' : 'CSK Ø7.5mm × 90°', hx + 18, hy + 3);
+      }
     });
+    drawCursor(ctx, wx + 168, wy + 145, p > 0.22 && p < 0.34);
   } else if (chapter.id === 'switches') {
     ctx.fillStyle = '#0f172a';
     ctx.font = 'bold 12px system-ui, sans-serif';
-    ctx.fillText('Add Cutouts', wx + 16, wy + 28);
+    ctx.fillText('Add & Space Cutouts', wx + 16, wy + 28);
     ['+ Rocker Switch', '+ Circular Button'].forEach((lbl, i) => {
       roundRect(ctx, wx + 16, wy + 44 + i * 36, 166, 28, 5);
       ctx.fillStyle = '#f8fafc';
@@ -634,62 +689,136 @@ function drawTutorialFrame(
       ctx.fillText(lbl, wx + 28, wy + 62 + i * 36);
     });
 
-    const pw = 390;
-    const ph = 225;
-    drawPanelBase(cx - pw / 2, cy - ph / 2, pw, ph, '#1f242b', '#0f172a', 'rgba(241,245,249,0.55)');
+    const autoClicked = p >= 0.42;
+    const spaceAnim = easeOutCubic(Math.min(1, Math.max(0, (p - 0.42) * 2.6)));
 
-    // Smart alignment guide
-    ctx.save();
-    ctx.setLineDash([5, 4]);
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(cx - pw / 2 + 12, cy - 30);
-    ctx.lineTo(cx + pw / 2 - 12, cy - 30);
+    // Highlighted Auto Space feature summary card in left rail
+    roundRect(ctx, wx + 16, wy + 132, 166, 78, 5);
+    ctx.fillStyle = autoClicked ? '#f0f9ff' : '#f8fafc';
+    ctx.fill();
+    ctx.strokeStyle = autoClicked ? '#0284c7' : '#cbd5e1';
+    ctx.lineWidth = autoClicked ? 1.5 : 1;
     ctx.stroke();
-    ctx.restore();
+    ctx.fillStyle = '#0369a1';
+    ctx.font = '700 10.5px system-ui, sans-serif';
+    ctx.fillText('Auto Space Tool', wx + 26, wy + 152);
+    ctx.fillStyle = '#475569';
+    ctx.font = '500 9.5px system-ui, sans-serif';
+    ctx.fillText('• Evens row spacing', wx + 26, wy + 170);
+    ctx.fillText('• Balances column gaps', wx + 26, wy + 185);
+    ctx.fillText('• Centers group on plate', wx + 26, wy + 200);
 
+    // Floating canvas toolbar mockup showing Auto Space button
+    const tbW = 248;
+    const tbX = cx - tbW / 2;
+    const tbY = wy + 14;
+    roundRect(ctx, tbX, tbY, tbW, 30, 6);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#64748b';
+    ctx.font = '500 9.5px system-ui, sans-serif';
+    ctx.fillText('Distribute', tbX + 12, tbY + 19);
+    ctx.fillText('Center', tbX + 74, tbY + 19);
+    roundRect(ctx, tbX + 124, tbY + 4, 82, 22, 4);
+    ctx.fillStyle = autoClicked ? '#0284c7' : '#e0f2fe';
+    ctx.fill();
+    ctx.strokeStyle = '#0284c7';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = autoClicked ? '#ffffff' : '#0369a1';
+    ctx.font = '700 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Auto Space', tbX + 165, tbY + 19);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#64748b';
+    ctx.font = '500 9px ui-monospace, monospace';
+    ctx.fillText('100%', tbX + 214, tbY + 19);
+
+    const pw = 390;
+    const ph = 216;
+    const pyOff = 14;
+    drawPanelBase(cx - pw / 2, cy - ph / 2 + pyOff, pw, ph, '#1f242b', '#0f172a', 'rgba(241,245,249,0.55)');
+
+    // Center & row guides appear once Auto Space runs
+    if (spaceAnim > 0.1) {
+      ctx.save();
+      ctx.globalAlpha = spaceAnim;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - pw / 2 + 12, cy - 30 + pyOff);
+      ctx.lineTo(cx + pw / 2 - 12, cy - 30 + pyOff);
+      ctx.moveTo(cx, cy - ph / 2 + pyOff + 10);
+      ctx.lineTo(cx, cy + ph / 2 + pyOff - 10);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    const messyTop = [
+      { dx: -148, dy: -46 },
+      { dx: -72, dy: -18 },
+      { dx: 24, dy: -40 },
+      { dx: 138, dy: -22 },
+    ];
+    const evenTop = [
+      { dx: -126, dy: -30 },
+      { dx: -42, dy: -30 },
+      { dx: 42, dy: -30 },
+      { dx: 126, dy: -30 },
+    ];
     const labels = ['NAV LTS', 'ANCHOR', 'BILGE', 'LIVEWELL'];
     labels.forEach((lbl, i) => {
-      const targetX = cx - 129 + i * 86;
-      const sx = i === 3 ? targetX + (1 - e) * 28 : targetX;
-      const sy = cy - 30;
-      roundRect(ctx, sx - 21, sy - 36, 42, 72, 3);
+      const sx = cx + messyTop[i].dx + (evenTop[i].dx - messyTop[i].dx) * spaceAnim;
+      const sy = cy + pyOff + messyTop[i].dy + (evenTop[i].dy - messyTop[i].dy) * spaceAnim;
+      roundRect(ctx, sx - 20, sy - 34, 40, 68, 3);
       ctx.fillStyle = '#e2e8f0';
       ctx.fill();
-      if (i === 3) {
-        roundRect(ctx, sx - 28, sy - 44, 56, 108, 4);
-        ctx.fillStyle = 'rgba(2,132,199,0.16)';
-        ctx.fill();
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
       ctx.fillStyle = '#f1f5f9';
-      ctx.font = '600 9.5px ui-monospace, monospace';
+      ctx.font = '600 9px ui-monospace, monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(lbl, sx, sy + 56);
+      ctx.fillText(lbl, sx, sy + 52);
     });
 
-    // Circular row
+    // Circular row evenly spaced vertically & horizontally
+    const messyBot = [
+      { dx: -120, dy: 52 },
+      { dx: -18, dy: 68 },
+      { dx: 108, dy: 54 },
+    ];
+    const evenBot = [
+      { dx: -84, dy: 60 },
+      { dx: 0, dy: 60 },
+      { dx: 84, dy: 60 },
+    ];
     [
-      ['HORN', 19],
-      ['COURTESY', 19],
-      ['12V USB', 28],
+      ['HORN', 18],
+      ['COURTESY', 18],
+      ['12V USB', 24],
     ].forEach(([lbl, rad], i) => {
-      const bx = cx - 90 + i * 90;
-      const by = cy + 62;
+      const bx = cx + messyBot[i].dx + (evenBot[i].dx - messyBot[i].dx) * spaceAnim;
+      const by = cy + pyOff + messyBot[i].dy + (evenBot[i].dy - messyBot[i].dy) * spaceAnim;
       ctx.beginPath();
       ctx.arc(bx, by, Number(rad), 0, Math.PI * 2);
       ctx.fillStyle = '#e2e8f0';
       ctx.fill();
       ctx.fillStyle = '#f1f5f9';
-      ctx.font = '600 9px ui-monospace, monospace';
-      ctx.fillText(String(lbl), bx, by + Number(rad) + 14);
+      ctx.font = '600 8.5px ui-monospace, monospace';
+      ctx.fillText(String(lbl), bx, by + Number(rad) + 12);
     });
+
+    if (spaceAnim > 0.7) {
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = '600 9.5px ui-monospace, monospace';
+      ctx.fillText('EVENLY SPACED & CENTERED ✓', cx, cy + ph / 2 + pyOff + 18);
+    }
     ctx.textAlign = 'left';
 
-    drawCursor(ctx, cx + 129 + (1 - e) * 28 + 10, cy - 22, true);
+    const curX = tbX + 165 - (1 - Math.min(1, p * 2.5)) * 75;
+    drawCursor(ctx, curX, tbY + 18, p > 0.38 && p < 0.52);
   } else if (chapter.id === 'labels') {
     ctx.fillStyle = '#0f172a';
     ctx.font = 'bold 12px system-ui, sans-serif';
@@ -970,20 +1099,45 @@ function drawTutorialFrame(
     ctx.fillText('Toolpaths & Stock', wx + 16, wy + 28);
     ctx.fillStyle = '#d97706';
     ctx.font = '600 10px ui-monospace, monospace';
-    ctx.fillText('● Op 1 Engraving (T1)', wx + 16, wy + 58);
+    ctx.fillText('● Op 1 Engraving (T1)', wx + 16, wy + 54);
     ctx.fillStyle = '#0284c7';
-    ctx.fillText('● Op 2 Cutouts (T2)', wx + 16, wy + 78);
+    ctx.fillText('● Op 2 Cutouts (T2)', wx + 16, wy + 72);
     ctx.fillStyle = '#059669';
-    ctx.fillText('● Mounting Holes (T2)', wx + 16, wy + 98);
+    ctx.fillText('● Mounting Holes (T2)', wx + 16, wy + 90);
     ctx.fillStyle = '#dc2626';
-    ctx.fillText('● Perimeter + 4 Tabs', wx + 16, wy + 118);
+    ctx.fillText('● Perimeter + 6 Tabs', wx + 16, wy + 108);
+    ctx.fillStyle = '#7c3aed';
+    ctx.fillText('● Op 3 Bevel & CSK (T3)', wx + 16, wy + 126);
+
+    // Custom tab size indicator matching latest RightInspector
+    roundRect(ctx, wx + 16, wy + 144, 166, 46, 5);
+    ctx.fillStyle = '#fffbeb';
+    ctx.fill();
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#92400e';
+    ctx.font = '600 9.5px system-ui, sans-serif';
+    ctx.fillText('6 Holding Tabs (Custom)', wx + 24, wy + 161);
+    ctx.font = '500 9.5px ui-monospace, monospace';
+    ctx.fillText('W: 5.0 mm · H: 0.8 mm', wx + 24, wy + 178);
+
+    // Active Stock Removal status button mockup
+    roundRect(ctx, wx + 16, wy + 204, 166, 28, 5);
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '600 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Stock Removal: ON', wx + 99, wy + 222);
+    ctx.textAlign = 'left';
 
     ctx.fillStyle = '#475569';
-    ctx.font = '500 10px system-ui, sans-serif';
-    ctx.fillText('Work Zero: G54 Stock', wx + 16, wy + 156);
-    ctx.fillText('Bed: 200 × 200 mm (Z1)', wx + 16, wy + 176);
+    ctx.font = '500 9.5px system-ui, sans-serif';
+    ctx.fillText('Work Zero: G54 Stock', wx + 16, wy + 252);
+    ctx.fillText('Bed: 200 × 200 mm (Z1)', wx + 16, wy + 268);
 
-    // Makera Z1 bed & stock outline
+    // Makera Z1 bed outline
     ctx.save();
     ctx.setLineDash([6, 4]);
     ctx.strokeStyle = '#64748b';
@@ -994,58 +1148,190 @@ function drawTutorialFrame(
     ctx.font = '600 9.5px ui-monospace, monospace';
     ctx.fillText('MAKERA Z1 BED · 200 × 200 mm', cx - 208, cy - 142);
 
+    // Solid raw stock material blank for live Stock Removal simulation
+    const sw = 388;
+    const sh = 240;
     const pw = 340;
     const ph = 205;
-    drawPanelBase(cx - pw / 2, cy - ph / 2, pw, ph, '#f8fafc', '#dc2626', '#d97706');
+    roundRect(ctx, cx - sw / 2, cy - sh / 2, sw, sh, 4);
+    ctx.fillStyle = '#334155';
+    ctx.fill();
+    ctx.save();
+    ctx.setLineDash([5, 3]);
+    ctx.strokeStyle = '#0f766e';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
 
-    // Cutout paths
-    [-110, -37, 37, 110].forEach((ox) => {
-      roundRect(ctx, cx + ox - 20, cy - 42, 40, 68, 3);
-      ctx.strokeStyle = '#0284c7';
-      ctx.lineWidth = 2;
+    // Progressive 3-stage simulation: Op 1 Engrave -> Op 2 Cutouts/Perimeter -> Op 3 Bevel/CSK
+    const engProg = Math.min(1, p / 0.25);
+    const cutProg = Math.min(1, Math.max(0, (p - 0.25) / 0.45));
+    const perimProg = Math.min(1, Math.max(0, (p - 0.55) / 0.22));
+    const chamProg = Math.min(1, Math.max(0, (p - 0.77) / 0.23));
+
+    // Reference dashed perimeter preview
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    roundRect(ctx, cx - pw / 2, cy - ph / 2, pw, ph, 10);
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+
+    // Op 1: Progressively engraved switch labels
+    const engLabels = ['NAV LTS', 'ANCHOR', 'BILGE', 'LIVEWELL'];
+    engLabels.forEach((lbl, i) => {
+      const lx = cx - 111 + i * 74;
+      if (engProg > i * 0.24) {
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = 'bold 9px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(lbl, lx, cy + 44);
+      }
+      // Subtle target cutout outline before milling
+      roundRect(ctx, lx - 20, cy - 42, 40, 68, 3);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.4)';
+      ctx.lineWidth = 1;
       ctx.stroke();
-      ctx.fillStyle = '#d97706';
-      ctx.font = '600 8px ui-monospace, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('LABEL', cx + ox, cy + 44);
+
+      // Carved-out dark wasteboard reveal as Op 2 progresses
+      if (cutProg > i * 0.22) {
+        roundRect(ctx, lx - 20, cy - 42, 40, 68, 3);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fill();
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
     });
     ctx.textAlign = 'left';
 
-    // Animated holding tabs
-    [
-      [cx - pw / 2, cy - 35],
-      [cx + pw / 2, cy - 35],
-      [cx - 60, cy + ph / 2],
-      [cx + 60, cy + ph / 2],
-    ].forEach(([txp, typ]) => {
-      ctx.beginPath();
-      ctx.arc(txp, typ, 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#fef3c7';
-      ctx.fill();
-      ctx.strokeStyle = '#d97706';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
+    // Mounting holes (carved in Op 2, violet countersink milled in Op 3)
+    const mHoles = [
+      [cx - pw / 2 + 18, cy - ph / 2 + 18],
+      [cx + pw / 2 - 18, cy - ph / 2 + 18],
+      [cx + pw / 2 - 18, cy + ph / 2 - 18],
+      [cx - pw / 2 + 18, cy + ph / 2 - 18],
+    ];
+    mHoles.forEach(([hx, hy], idx) => {
+      if (chamProg > idx * 0.2) {
+        ctx.beginPath();
+        ctx.arc(hx, hy, 10.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fill();
+        ctx.strokeStyle = '#a78bfa';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
+      if (cutProg > 0.72) {
+        ctx.beginPath();
+        ctx.arc(hx, hy, 5.8, 0, Math.PI * 2);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fill();
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
     });
 
-    // Moving simulated spindle head
-    const angle = p * Math.PI * 2;
-    const spX = cx + Math.cos(angle) * 145;
-    const spY = cy + Math.sin(angle * 2) * 52;
+    // Op 2: Carved perimeter channel leaving 6 holding tabs intact
+    if (perimProg > 0) {
+      ctx.save();
+      roundRect(ctx, cx - pw / 2 - 3, cy - ph / 2 - 3, pw + 6, ph + 6, 12);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 6.5;
+      ctx.setLineDash([perimProg * 1120, 1200]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // Op 3: Violet perimeter bevel highlight
+    if (chamProg > 0.05) {
+      ctx.save();
+      roundRect(ctx, cx - pw / 2, cy - ph / 2, pw, ph, 10);
+      ctx.strokeStyle = '#a78bfa';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([chamProg * 1100, 1200]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 6 holding tabs (2 per long side near ends, 1 centered per short side)
+    const tabPts = [
+      [cx - 102, cy - ph / 2 - 3],
+      [cx + 102, cy - ph / 2 - 3],
+      [cx - 102, cy + ph / 2 + 3],
+      [cx + 102, cy + ph / 2 + 3],
+      [cx - pw / 2 - 3, cy],
+      [cx + pw / 2 + 3, cy],
+    ];
+    tabPts.forEach(([txp, typ], i) => {
+      // Intact stock bridge across the kerf
+      const isSide = i >= 4;
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(txp - (isSide ? 4.5 : 8), typ - (isSide ? 8 : 4.5), isSide ? 9 : 16, isSide ? 16 : 9);
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(txp - (isSide ? 4.5 : 8), typ - (isSide ? 8 : 4.5), isSide ? 9 : 16, isSide ? 16 : 9);
+    });
+
+    // Moving simulated spindle head + active tool pill
+    let spX = cx;
+    let spY = cy;
+    let toolTxt = 'T1 · Engrave';
+    let toolColor = '#d97706';
+    if (p < 0.25) {
+      const idx = Math.min(3, Math.floor(engProg * 4));
+      spX = cx - 111 + idx * 74;
+      spY = cy + 42;
+      toolTxt = 'T1 · Engrave';
+      toolColor = '#d97706';
+    } else if (p < 0.55) {
+      const idx = Math.min(3, Math.floor(((p - 0.25) / 0.3) * 4));
+      spX = cx - 111 + idx * 74;
+      spY = cy - 8;
+      toolTxt = 'T2 · Cutout';
+      toolColor = '#0284c7';
+    } else if (p < 0.77) {
+      const ang = perimProg * Math.PI * 2;
+      spX = cx + Math.cos(ang) * (pw / 2);
+      spY = cy + Math.sin(ang) * (ph / 2);
+      toolTxt = 'T2 · Perimeter';
+      toolColor = '#dc2626';
+    } else {
+      const ang = chamProg * Math.PI * 2;
+      spX = cx + Math.cos(ang) * (pw / 2);
+      spY = cy + Math.sin(ang) * (ph / 2);
+      toolTxt = chamProg > 0.55 ? 'T3 · CSK' : 'T3 · Chamfer';
+      toolColor = '#7c3aed';
+    }
     ctx.beginPath();
     ctx.arc(spX, spY, 13, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(2, 132, 199, 0.25)';
+    ctx.fillStyle = `${toolColor}44`;
     ctx.fill();
-    ctx.strokeStyle = '#0369a1';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = toolColor;
+    ctx.lineWidth = 2.2;
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(spX, spY, 3, 0, Math.PI * 2);
     ctx.fillStyle = '#0f172a';
     ctx.fill();
 
+    // Live badge in top-right of bed
+    roundRect(ctx, cx + 66, cy - 160, 144, 20, 4);
+    ctx.fillStyle = '#0f172a';
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '600 9.5px ui-monospace, monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${Math.round(p * 100)}% · ${toolTxt}`, cx + 138, cy - 147);
+    ctx.textAlign = 'left';
+
     // G54 Work Zero crosshair
-    const gx = cx - 210;
-    const gy = cy + 135;
+    const gx = cx - sw / 2;
+    const gy = cy + sh / 2;
     ctx.beginPath();
     ctx.arc(gx, gy, 7, 0, Math.PI * 2);
     ctx.strokeStyle = '#0369a1';
@@ -1053,17 +1339,17 @@ function drawTutorialFrame(
     ctx.stroke();
     ctx.fillStyle = '#0369a1';
     ctx.font = '600 9.5px ui-monospace, monospace';
-    ctx.fillText('X0,Y0 (G54)', gx + 12, gy + 4);
+    ctx.fillText('X0,Y0 (G54)', gx + 12, gy + 14);
   } else if (chapter.id === 'export') {
     ctx.fillStyle = '#0f172a';
     ctx.font = 'bold 12px system-ui, sans-serif';
     ctx.fillText('Export Formats', wx + 16, wy + 28);
     const fmts = [
-      ['Combined .nc', 'Makera Z1 + M6'],
-      ['Op 1 Engrave .nc', 'V-bit / Tip only'],
-      ['Op 2 Cutouts .nc', 'End mill only'],
-      ['Makera .mks', 'CAM project'],
-      ['SVG / DXF / OBJ', 'Vector & 3D CAD'],
+      ['Combined .nc', 'Native M6 T1 / T2 / T3'],
+      ['01. Engraving .nc', 'T1 V-bit / engraving'],
+      ['02. Cutouts .nc', 'T2 end mill · 6 tabs'],
+      ['03. Chamfer / CSK .nc', 'T3 bevel & countersinks'],
+      ['MKS / SVG / DXF / OBJ', 'Studio & 3D CAD'],
     ];
     fmts.forEach(([title, sub], i) => {
       const fy = wy + 44 + i * 44;
@@ -1074,15 +1360,15 @@ function drawTutorialFrame(
       ctx.lineWidth = i === 0 ? 1.6 : 1;
       ctx.stroke();
       ctx.fillStyle = '#0f172a';
-      ctx.font = '600 10.5px system-ui, sans-serif';
+      ctx.font = '600 10.2px system-ui, sans-serif';
       ctx.fillText(title, wx + 24, fy + 16);
       ctx.fillStyle = '#64748b';
-      ctx.font = '500 9px system-ui, sans-serif';
+      ctx.font = '500 8.8px system-ui, sans-serif';
       ctx.fillText(sub, wx + 24, fy + 29);
     });
 
-    // Dark G-code terminal preview showing real Smoothieware M6 tool change
-    roundRect(ctx, cx - 220, cy - 135, 440, 270, 8);
+    // Dark G-code terminal preview showing direct native M6 T1 -> T2 -> T3 tool changes
+    roundRect(ctx, cx - 224, cy - 140, 448, 280, 8);
     ctx.fillStyle = '#0b1120';
     ctx.fill();
     ctx.strokeStyle = '#334155';
@@ -1091,35 +1377,37 @@ function drawTutorialFrame(
 
     ctx.fillStyle = '#94a3b8';
     ctx.font = '600 11px ui-monospace, monospace';
-    ctx.fillText('panel-combined-makera-z1.nc', cx - 200, cy - 108);
+    ctx.fillText('panel-makera-z1-full.nc', cx - 204, cy - 114);
     ctx.fillStyle = '#1e293b';
-    ctx.fillRect(cx - 220, cy - 96, 440, 1);
+    ctx.fillRect(cx - 224, cy - 102, 448, 1);
 
     const gLines = [
-      ['G21 G90 G17 G54', '#e2e8f0'],
-      ['; --- OP 1: ENGRAVE LABELS (T1) ---', '#fbbf24'],
-      ['M6 T1        ; Prompt for Engraving Bit', '#7dd3fc'],
-      ['M3 S10500    ; Start Spindle', '#cbd5e1'],
-      ['G1 Z-0.25 F250', '#94a3b8'],
-      ['... engraving toolpaths ...', '#64748b'],
-      ['M5           ; Stop Spindle', '#f87171'],
-      ['G0 Z25.000   ; Safe Tool-Change Height', '#a7f3d0'],
-      ['; --- OP 2: CUTOUTS & HOLES (T2) ---', '#fbbf24'],
-      ['M6 T2        ; Machine Pauses for End Mill!', '#38bdf8'],
-      ['M3 S10500    ; Resume Cutout Passes', '#cbd5e1'],
-      ['M5 / G0 Z25  ; Job Complete', '#a7f3d0'],
+      ['G21 G90 G17 G54 G94', '#e2e8f0'],
+      ['; === OPERATION 1: ENGRAVING ===', '#fbbf24'],
+      ['M6 T1        ; V-bit / Engraving bit', '#7dd3fc'],
+      ['M3 S10500    ; ... engrave passes ...', '#cbd5e1'],
+      ['M5           ; Stop spindle', '#f87171'],
+      ['G0 Z25       ; Safe tool-change height', '#a7f3d0'],
+      ['; === OPERATION 2: CUTOUTS & PROFILE ===', '#fbbf24'],
+      ['M6 T2        ; Direct Z1 prompt for End Mill!', '#38bdf8'],
+      ['M3 S10500    ; ... cutouts & 6 tabs ...', '#cbd5e1'],
+      ['M5           ; Stop spindle', '#f87171'],
+      ['G0 Z25       ; Safe tool-change height', '#a7f3d0'],
+      ['; === OPERATION 3: CHAMFER & CSK ===', '#c4b5fd'],
+      ['M6 T3        ; Direct Z1 prompt for Chamfer Bit!', '#a78bfa'],
+      ['M5 / G0 Z15 / G0 X0 Y0 / M30', '#a7f3d0'],
     ];
-    const visCount = Math.max(3, Math.ceil(Math.min(1, p * 1.4) * gLines.length));
+    const visCount = Math.max(4, Math.ceil(Math.min(1, p * 1.35) * gLines.length));
     gLines.slice(0, visCount).forEach(([txt, color], i) => {
-      const ly = cy - 72 + i * 19;
-      if (i === 9) {
-        roundRect(ctx, cx - 208, ly - 13, 416, 18, 3);
-        ctx.fillStyle = 'rgba(2, 132, 199, 0.28)';
+      const ly = cy - 82 + i * 16.5;
+      if (i === 7 || i === 12) {
+        roundRect(ctx, cx - 212, ly - 11.5, 424, 15.5, 3);
+        ctx.fillStyle = i === 12 ? 'rgba(124, 58, 237, 0.25)' : 'rgba(2, 132, 199, 0.28)';
         ctx.fill();
       }
       ctx.fillStyle = color;
-      ctx.font = `${i === 9 ? 'bold ' : ''}11.5px ui-monospace, monospace`;
-      ctx.fillText(txt, cx - 200, ly);
+      ctx.font = `${i === 7 || i === 12 ? 'bold ' : ''}10.5px ui-monospace, monospace`;
+      ctx.fillText(txt, cx - 204, ly);
     });
   }
 
@@ -1340,7 +1628,7 @@ export function TutorialModal({ onClose, onJumpToView }: TutorialModalProps) {
               HelmMill Studio — Makera Z1 Video Tutorial
             </h2>
             <p className="text-[11px] text-slate-400">
-              Complete walkthrough from initial plate setup to exporting G-code with M6 tool changes
+              Complete walkthrough covering countersinks, Auto Space, live stock removal, and native M6 T1 / T2 / T3 tool changes
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">

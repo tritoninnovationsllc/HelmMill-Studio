@@ -187,7 +187,7 @@ export function ExportModal({ project, stats, onClose }: ExportModalProps) {
                       02. Cutouts &amp; Profile (.nc)
                     </div>
                     <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                      T2 · {project.cam.cutToolDiameter}mm end mill · {project.cam.cutStepdown}mm/pass · {project.cam.useTabs ? '6 tabs' : 'no tabs'}
+                      T2 · {project.cam.cutToolDiameter}mm end mill · {project.cam.cutStepdown}mm/pass · {project.cam.useTabs ? `${project.cam.tabCount === 4 ? 4 : 6} tabs` : 'no tabs'}
                     </div>
                   </div>
                   <Download className="w-4 h-4 text-sky-700 shrink-0" />

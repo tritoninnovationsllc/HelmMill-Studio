@@ -561,6 +561,7 @@ export const DEFAULT_CAM_SETTINGS: CamSettings = {
   cutRpm: MATERIAL_SPECS['black-acrylic'].defaultCutRpm,
   safeZ: 5.0,
   useTabs: true,
+  tabCount: 6,
   tabWidth: 5.0,
   tabHeight: 0.8,
   cutMountingHoles: true,

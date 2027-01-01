@@ -1052,13 +1052,14 @@ export function RightInspector({
 
         <div className="space-y-2 pt-1">
           <label className="flex items-center justify-between text-xs text-slate-700 cursor-pointer">
-            <span>6 Holding tabs on perimeter</span>
+            <span>{cam.tabCount === 4 ? '4' : '6'} Holding tabs on perimeter</span>
             <input
               type="checkbox"
               checked={cam.useTabs}
               onChange={(e) =>
                 onUpdateCam({
                   useTabs: e.target.checked,
+                  ...(e.target.checked && cam.tabCount !== 4 && cam.tabCount !== 6 ? { tabCount: 6 } : {}),
                   ...(e.target.checked && !Number.isFinite(cam.tabWidth) ? { tabWidth: 5.0 } : {}),
                   ...(e.target.checked && !Number.isFinite(cam.tabHeight) ? { tabHeight: 0.8 } : {}),
                 })
@@ -1067,39 +1068,67 @@ export function RightInspector({
             />
           </label>
           {cam.useTabs && (() => {
+            const curTabCount: 4 | 6 = cam.tabCount === 4 ? 4 : 6;
             const maxTabHeightMm = Math.max(0.4, Math.round((plate.thickness - 0.2) * 100) / 100);
             const curTabWidthMm = Number.isFinite(cam.tabWidth) && cam.tabWidth > 0 ? cam.tabWidth : 5.0;
             const curTabHeightMm = Number.isFinite(cam.tabHeight) && cam.tabHeight > 0 ? cam.tabHeight : 0.8;
             return (
-              <div className="grid grid-cols-2 gap-2 pl-2 border-l-2 border-amber-200 pb-0.5">
-                <div>
-                  <label className="block text-[11px] text-slate-600 mb-1">Tab Width ({unitSuffix})</label>
-                  <NumericInput
-                    step={unit === 'in' ? 0.02 : 0.5}
-                    min={minDisp(1.0)}
-                    max={maxDisp(25.0)}
-                    value={numVal(curTabWidthMm)}
-                    resetKey={unit}
-                    ariaLabel={`Holding tab width (${unitSuffix})`}
-                    onCommit={(v) => commitCamDim('tabWidth', v, 1.0, 25.0)}
-                    className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
-                  />
+              <div className="space-y-2 pl-2 border-l-2 border-amber-200 pb-0.5">
+                <div className="space-y-1">
+                  <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Holding tab count">
+                    {([4, 6] as const).map((cnt) => (
+                      <button
+                        key={cnt}
+                        type="button"
+                        role="radio"
+                        aria-checked={curTabCount === cnt}
+                        onClick={() => onUpdateCam({ tabCount: cnt })}
+                        className={`h-7 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
+                          curTabCount === cnt
+                            ? 'bg-sky-700 border-sky-700 text-white'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        {cnt} Tabs
+                      </button>
+                    ))}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {curTabCount === 4
+                      ? '1 tab centered on each side'
+                      : '2 tabs per long side · 1 centered per short side'}
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-[11px] text-slate-600 mb-1">Tab Height ({unitSuffix})</label>
-                  <NumericInput
-                    step={fineStep}
-                    min={minFineDisp(0.2)}
-                    max={maxFineDisp(maxTabHeightMm)}
-                    value={fineVal(curTabHeightMm)}
-                    resetKey={unit}
-                    ariaLabel={`Holding tab height (${unitSuffix})`}
-                    onCommit={(v) => commitCamDim('tabHeight', v, 0.2, maxTabHeightMm)}
-                    className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
-                  />
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] text-slate-600 mb-1">Tab Width ({unitSuffix})</label>
+                    <NumericInput
+                      step={unit === 'in' ? 0.02 : 0.5}
+                      min={minDisp(1.0)}
+                      max={maxDisp(25.0)}
+                      value={numVal(curTabWidthMm)}
+                      resetKey={unit}
+                      ariaLabel={`Holding tab width (${unitSuffix})`}
+                      onCommit={(v) => commitCamDim('tabWidth', v, 1.0, 25.0)}
+                      className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-600 mb-1">Tab Height ({unitSuffix})</label>
+                    <NumericInput
+                      step={fineStep}
+                      min={minFineDisp(0.2)}
+                      max={maxFineDisp(maxTabHeightMm)}
+                      value={fineVal(curTabHeightMm)}
+                      resetKey={unit}
+                      ariaLabel={`Holding tab height (${unitSuffix})`}
+                      onCommit={(v) => commitCamDim('tabHeight', v, 0.2, maxTabHeightMm)}
+                      className="w-full h-8 px-2 text-xs font-mono tabular-nums text-slate-900 border border-slate-200 rounded focus:outline-none focus:border-sky-600"
+                    />
+                  </div>
                 </div>
                 {curTabHeightMm >= plate.thickness && (
-                  <div className="col-span-2 text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 leading-snug">
+                  <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1 leading-snug">
                     Tab height meets or exceeds plate thickness ({fmtDim(plate.thickness)}); G-code caps lift to stay inside stock.
                   </div>
                 )}

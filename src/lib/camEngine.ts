@@ -454,9 +454,9 @@ function pointAtArcDist(pts: Polyline, targetDist: number): Point2D {
 }
 
 /**
- * Compute 6 holding tabs on a closed rectangular/rounded-rectangular perimeter:
- * - 2 tabs on each long side, placed near the ends of the straight edge
- * - 1 tab on each short side, centered on the straight edge
+ * Compute holding tabs on a closed rectangular/rounded-rectangular perimeter:
+ * - `tabCount === 6` (default): 2 tabs near the ends of each long side, 1 centered on each short side
+ * - `tabCount === 4`: 1 tab centered on each of the 4 sides
  *
  * The lifted tool-center span includes `toolDiameter` so the physical material left
  * behind equals `physicalTabWidth` regardless of end-mill size.
@@ -464,7 +464,8 @@ function pointAtArcDist(pts: Polyline, targetDist: number): Point2D {
 export function getPerimeterTabRanges(
   pts: Polyline,
   physicalTabWidth: number,
-  toolDiameter: number
+  toolDiameter: number,
+  tabCount: 4 | 6 = 6
 ): TabRange[] {
   if (pts.length < 4) return [];
 
@@ -537,7 +538,7 @@ export function getPerimeterTabRanges(
       (side === 'top' || side === 'bottom') ? horizontalIsLong : !horizontalIsLong;
 
     const centers: number[] = [];
-    if (isLong && span >= effectiveHalf * 4 + 2) {
+    if (tabCount === 6 && isLong && span >= effectiveHalf * 4 + 2) {
       const endInset = Math.min(span * 0.25, Math.max(effectiveHalf + 4, span * 0.12));
       centers.push(run.start + endInset, run.end - endInset);
     } else {
@@ -704,7 +705,12 @@ function appendSegmentGcode(
 
   const tabRanges =
     seg.hasTabs && cam.useTabs && seg.closed
-      ? getPerimeterTabRanges(pts, safeTabWidth, safePositive(cam.cutToolDiameter, 3.175, 0.1))
+      ? getPerimeterTabRanges(
+          pts,
+          safeTabWidth,
+          safePositive(cam.cutToolDiameter, 3.175, 0.1),
+          cam.tabCount === 4 ? 4 : 6
+        )
       : [];
   if (tabRanges.length > 0) {
     lines.push(`; Holding tabs: ${tabRanges.length} tabs (${safeTabWidth} mm physical width, ${safeTabHeight} mm height, tab Z=${tabZ})`);
